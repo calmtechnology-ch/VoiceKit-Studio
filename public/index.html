@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceKit Studio v0.1.0.1 — M5Stack CoreS3</title>
+  <title>VoiceKit Studio v0.1.0.2 — M5Stack CoreS3</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -20,7 +20,7 @@
         </div>
         <div>
           <div class="brand-title">VoiceKit Studio</div>
-          <div class="brand-version">v0.1.0.1</div>
+          <div class="brand-version">v0.1.0.2</div>
         </div>
       </div>
 
@@ -82,15 +82,19 @@
     <!-- ZONE CENTRALE : Configuration -->
     <main class="main-panel">
       <header class="topbar">
-        <div>
+        <div class="topbar-title-group">
           <h1 id="page-title">Tableau de bord</h1>
           <p id="page-subtitle" class="subtitle">Connectez votre M5Stack CoreS3 en USB pour configurer VoiceKit en direct.</p>
         </div>
         <div class="topbar-actions">
-          <span id="sync-badge" class="badge badge-neutral">Non synchronisé</span>
+          <span id="sync-badge" class="badge badge-neutral">Hors connexion</span>
+          <div class="topbar-config-group" role="group" aria-label="Actions de configuration">
+            <button id="btn-try" class="btn btn-primary" title="Tester ces réglages sans les conserver après un redémarrage." disabled>Essayer</button>
+            <button id="btn-save" class="btn btn-success" title="Conserver ces réglages sur le CoreS3 après son redémarrage." disabled>Enregistrer</button>
+            <button id="btn-restore" class="btn btn-secondary" title="Revenir aux derniers réglages enregistrés." disabled>Restaurer</button>
+          </div>
+          <span class="topbar-divider" aria-hidden="true"></span>
           <button id="btn-connect" class="btn btn-primary">Connecter le CoreS3</button>
-          <button id="btn-apply" class="btn btn-secondary" disabled>Appliquer</button>
-          <button id="btn-save" class="btn btn-success" disabled>Enregistrer</button>
         </div>
       </header>
 
@@ -122,32 +126,17 @@
             </div>
             <div class="cs3-meta">
               <span>Voix : <strong id="cs3-voice">—</strong></span>
-              <span>Session : <strong id="cs3-session">—</strong></span>
             </div>
-            <div class="cs3-indicators">
-              <span class="cs3-ind" id="cs3-ind-mic">Micro : inactif</span>
-              <span class="cs3-ind" id="cs3-ind-audio">Audio : inactif</span>
-            </div>
-            <div class="cs3-meter-wrap" title="Niveau d'activité vocale (RMS)">
+            <div class="cs3-meter-wrap" title="Niveau d'activité vocale">
               <div class="cs3-meter-bar" id="cs3-meter-bar" style="width: 0%"></div>
             </div>
             <div class="cs3-info" id="cs3-info">Connectez le CoreS3 en USB.</div>
           </div>
           <div class="cs3-footer-btns">
-            <div class="cs3-mock-main" id="cs3-main-label">PARLER</div>
-            <div class="cs3-mock-stop">STOP</div>
+            <button type="button" class="cs3-main-btn tone-disabled" id="cs3-main-btn" disabled>INDISPONIBLE</button>
           </div>
         </div>
         <div class="cores3-brand-label">M5Stack CoreS3 · 320 × 240</div>
-      </div>
-
-      <div class="live-controls">
-        <button id="btn-live-test" class="btn btn-secondary" disabled>Tester la voix</button>
-        <div class="live-controls-row">
-          <button id="btn-live-talk" class="btn btn-primary" disabled>Parler</button>
-          <button id="btn-live-finish" class="btn btn-success" disabled>Terminer</button>
-        </div>
-        <button id="btn-live-stop" class="btn btn-danger" disabled>STOP</button>
       </div>
 
       <div class="live-events">

@@ -95,9 +95,10 @@ function createServer() {
 }
 
 if (require.main === module) {
+  const pkg = require('./package.json');
   const server = createServer();
   server.listen(PORT, HOST, () => {
-    console.log(`VoiceKit-Studio v0.1.0 demarre sur http://${HOST}:${PORT}`);
+    console.log(`VoiceKit-Studio v${pkg.version} demarre sur http://${HOST}:${PORT}`);
   });
 }
 

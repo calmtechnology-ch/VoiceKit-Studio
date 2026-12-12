@@ -1,4 +1,4 @@
-# VoiceKit-Studio v0.1.0
+# VoiceKit-Studio v0.1.0.2
 
 Application Web locale permettant de **configurer, personnaliser, tester et sauvegarder** un assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) directement sur un **M5Stack CoreS3 (ESP32-S3)** connecté en USB via **Web Serial API** — sans modifier le code C++, sans recompiler et sans reflasher à chaque réglage.
 
@@ -92,10 +92,11 @@ http://127.0.0.1:3000
 ## Utilisation
 
 1. **Connexion USB** : Cliquer sur **« Connecter le CoreS3 »** et sélectionner le port série USB du CoreS3.
-2. **Première conversation** : Vérifier que le Wi-Fi est connecté (pastille verte), puis cliquer sur **« Parler »** (ou toucher `PARLER` sur le CoreS3), parler, puis cliquer sur **« Terminer »**.
-3. **Modifier un profil** : Choisir un des 6 profils dans **Profils**, personnaliser la voix, la langue, le volume ou la personnalité, puis cliquer sur **« Appliquer »** pour tester immédiatement en RAM (sans usure flash).
-4. **Enregistrer** : Cliquer sur **« Enregistrer sur le CoreS3 »** pour sauvegarder durablement la configuration en mémoire NVS.
-5. **Utilisation autonome** : Débrancher le câble USB ; le CoreS3 continue de fonctionner de manière autonome sur batterie et Wi-Fi avec le dernier profil enregistré.
+2. **Première conversation** : Vérifier que le Wi-Fi est connecté (pastille verte), puis cliquer sur le bouton principal **« PARLER »** (sur le CoreS3 ou dans l'aperçu en direct à droite), parler, puis cliquer sur **« TERMINER »**. Pendant le traitement ou la réponse, le même bouton passe en **« ANNULER »** ou **« STOP »**.
+3. **Modifier un profil** : Choisir un des 6 profils dans **Profils**, personnaliser la voix, la langue, le volume ou la personnalité, puis cliquer sur **« Essayer »** dans le bandeau supérieur pour tester immédiatement sur le CoreS3 sans modifier les réglages enregistrés.
+4. **Écouter une voix** : Dans **Voix et langue**, choisir une voix et cliquer directement sur **« Écouter sur le CoreS3 »** (ou **« Écouter »** sur une carte de voix) : les paramètres vocaux sont préparés automatiquement avant la lecture, sans perdre vos autres modifications en attente.
+5. **Enregistrer ou Restaurer** : Cliquer sur **« Enregistrer »** pour conserver durablement la configuration sur le CoreS3 après redémarrage, ou sur **« Restaurer »** pour revenir aux derniers réglages enregistrés.
+6. **Utilisation autonome** : Débrancher le câble USB ; le CoreS3 continue de fonctionner de manière autonome sur batterie et Wi-Fi avec le dernier profil enregistré.
 
 ---
 

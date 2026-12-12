@@ -1,43 +1,77 @@
-# Plan de validation matérielle QUICK — VoiceKit-Studio v0.1.0
+# Plan de validation matérielle QUICK & UX — VoiceKit-Studio v0.1.0.2
 
-> **Règle de sincérité** : Tous les tests matériels ci-dessous sont initialement marqués **`NON TESTÉ`** tant qu'ils n'ont pas été exécutés sur un véritable M5Stack CoreS3 physique.
+> **Règle de sincérité** : Tous les tests matériels ci-dessous qui n'ont pas encore été exécutés sur le CoreS3 physique restent marqués **`NON TESTÉ`**. Les validations QUICK-01 à QUICK-05 réussies sur v0.1.0.1 sont conservées pour suivi, et la validation matérielle reprendra avec `UX-01` à `UX-05` puis `QUICK-06`.
 
-## 1. Tests QUICK obligatoires (v0.1.0)
+## 0. Tests de validation matérielle ciblée (v0.1.0.2)
+
+### UX-01 — Bouton contextuel unique sur le CoreS3 dans tous les états
+- **Prérequis** : Firmware VoiceKit-Studio v0.1.0.2 flashé sur le CoreS3.
+- **Manipulation exacte** : Observer l'écran tactile 320×240 au démarrage (`CONNEXION...`), à l'état prêt (`PARLER` vert), pendant la capture (`TERMINER` bleu), pendant le traitement (`ANNULER` orange) et pendant la réponse vocale (`STOP` rouge). Maintenir le doigt appuyé sur le bouton lors d'une transition d'état.
+- **Résultat attendu** : Un seul grand bouton contextuel (296×70 px) est affiché dans tous les états ; aucun deuxième bouton `STOP` n'apparaît ; aucune information technique interne (`RESTITUTION_EN_COURS`) n'est affichée sur l'écran principal ; un appui maintenu ne déclenche pas l'action de l'état suivant.
+- **Statut** : `NON TESTÉ`
+
+### UX-02 — Bandeau global unique (Essayer, Enregistrer, Restaurer) sans doublons
+- **Prérequis** : CoreS3 connecté dans Chrome/Edge sur `http://127.0.0.1:3000`.
+- **Manipulation exacte** : Parcourir toutes les rubriques (Tableau de bord, Intelligence artificielle, Voix et langue, Personnalité, Audio, Interaction, Profils) et faire défiler les pages longues.
+- **Résultat attendu** : Le bandeau supérieur reste accessible pendant le défilement avec exactement les trois commandes globales (`Essayer`, `Enregistrer`, `Restaurer`), l'indicateur d'état unique sans termes techniques (`RAM`/`NVS`), le bouton `Déconnecter` séparé visuellement, et aucun bouton `Appliquer` ou `Enregistrer` redondant dans les pages.
+- **Statut** : `NON TESTÉ`
+
+### UX-03 — Écoute directe d'une voix modifiée sans cliquer sur Essayer
+- **Prérequis** : CoreS3 connecté, état `PRET`. Modifier aussi un champ dans « Personnalité » (ex. nom de l'assistant) sans cliquer sur `Essayer`.
+- **Manipulation exacte** : Aller dans « Voix et langue », sélectionner une autre voix (ex. `Puck` ou `Aoede`) et cliquer directement sur **« Écouter sur le CoreS3 »** sans cliquer sur `Essayer`.
+- **Résultat attendu** : L'interface affiche `Préparation de la voix…`, applique temporairement la voix, attend la disponibilité effective de la session, affiche `Lecture en cours…`, prononce la phrase avec la nouvelle voix (avec `STOP` accessible immédiatement), n'enregistre rien de façon permanente et conserve la modification en attente dans « Personnalité ».
+- **Statut** : `NON TESTÉ`
+
+### UX-04 — Essayer puis Restaurer la configuration enregistrée
+- **Prérequis** : CoreS3 connecté avec une configuration enregistrée connue.
+- **Manipulation exacte** : Modifier un réglage (ex. volume ou voix), cliquer sur **« Essayer »** (vérifier le badge bleu `Essai en cours`), puis cliquer sur **« Restaurer »** et confirmer la boîte de dialogue.
+- **Résultat attendu** : L'interface Web, l'aperçu du CoreS3 et l'écran physique du CoreS3 reviennent simultanément aux derniers réglages enregistrés, et l'indicateur repasse au vert `Configuration enregistrée` avec les trois boutons désactivés.
+- **Statut** : `NON TESTÉ`
+
+### UX-05 — Enregistrement direct sans Essayer et persistance après redémarrage
+- **Prérequis** : CoreS3 connecté.
+- **Manipulation exacte** : Modifier un réglage (ex. nom de l'assistant ou volume) et cliquer directement sur **« Enregistrer »** sans avoir cliqué sur `Essayer`. Redémarrer physiquement le CoreS3 puis reconnecter l'interface Web.
+- **Résultat attendu** : La modification est appliquée et enregistrée en une seule action ; après redémarrage, le CoreS3 démarre avec la configuration enregistrée.
+- **Statut** : `NON TESTÉ`
+
+---
+
+## 1. Tests QUICK obligatoires (reprise à QUICK-06)
 
 ### QUICK-01 — Démarrage du CoreS3 et affichage autonome
 - **Prérequis** : Firmware VoiceKit-Studio v0.1.0 flashé avec `firmware/include/secrets.h` configuré (Wi-Fi + au moins une clé API).
 - **Manipulation exacte** : Alimenter le CoreS3 (USB ou batterie) et observer l'écran 320×240 jusqu'à stabilisation.
 - **Résultat attendu** : Affichage paysage 320×240 net (rotation 0), nom de l'assistant, fournisseur actif, pastille Wi-Fi verte, état `PRET`, voix, volume, bouton central `PARLER` et bouton `STOP`.
 - **Informations à relever** : Temps jusqu'à `PRET`, RSSI Wi-Fi, absence de scintillement ou d'artefact graphique.
-- **Statut** : `NON TESTÉ`
+- **Statut** : `PASS (v0.1.0.1)`
 
 ### QUICK-02 — Connexion Web Serial et lecture de la configuration réelle
 - **Prérequis** : Serveur local lancé (`start.bat` ou `npm start`), aucun moniteur série PlatformIO ouvert, Chrome sur `http://127.0.0.1:3000`.
 - **Manipulation exacte** : Cliquer sur « Connecter le CoreS3 », choisir le port USB CDC du CoreS3.
 - **Résultat attendu** : Badge USB « Connecté », version firmware `v0.1.0`, version VoiceKit `v0.6.7.2`, résumé du Tableau de bord rempli avec les valeurs réelles du CoreS3, écran en direct synchronisé.
 - **Informations à relever** : Port COM, versions affichées, état Wi-Fi et disponibilité des clés API (Oui/Non uniquement, aucune clé exposée).
-- **Statut** : `NON TESTÉ`
+- **Statut** : `PASS (v0.1.0.1)`
 
 ### QUICK-03 — Modification du volume et écoute d'une phrase de test
 - **Prérequis** : QUICK-02 réussi, session IA prête.
 - **Manipulation exacte** : Aller dans « Audio », déplacer le curseur de volume (ex. 50 % puis 75 %), cliquer sur « Test sonore » puis « Test de synthèse vocale ».
 - **Résultat attendu** : Le volume affiché sur le CoreS3 suit sans saturation du port série ; le bip matériel et la phrase TTS sortent réellement sur le haut-parleur AW88298 au niveau demandé.
 - **Informations à relever** : Différence audible de volume, absence de saturation/clipping, fluidité du port série.
-- **Statut** : `NON TESTÉ`
+- **Statut** : `PASS (v0.1.0.1)`
 
 ### QUICK-04 — Changement de voix et comparaison rapide
 - **Prérequis** : QUICK-02 réussi, session IA prête.
 - **Manipulation exacte** : Aller dans « Voix et langue », filtrer les voix, cliquer sur « Écouter » sur deux voix différentes (ex. `Kore` puis `Puck` ou `Aoede`) sans enregistrer.
 - **Résultat attendu** : Le CoreS3 applique temporairement chaque voix en RAM et prononce la phrase sur son haut-parleur avec le timbre correspondant. Badge « Appliquée temporairement (RAM) ».
 - **Informations à relever** : Temps de bascule de voix, confirmation visuelle `config_applied`, timbre audible distinct.
-- **Statut** : `NON TESTÉ`
+- **Statut** : `PASS (v0.1.0.1)`
 
 ### QUICK-05 — Modification de la personnalité et vérification en conversation
 - **Prérequis** : QUICK-02 réussi.
 - **Manipulation exacte** : Aller dans « Personnalité », modifier le nom (ex. « Archimède ») et les instructions système, cliquer sur « Enregistrer durablement », redémarrer le CoreS3 (pour injection dans `conversationInstruction` VoiceKit v0.6.7.2), puis poser une question orale.
 - **Résultat attendu** : L'assistant adopte fidèlement la nouvelle identité et les consignes de longueur/ton dans sa réponse vocale.
 - **Informations à relever** : Aperçu des instructions finales, comportement vocal observé.
-- **Statut** : `NON TESTÉ`
+- **Statut** : `PASS (v0.1.0.1)`
 
 ### QUICK-06 — Conversation Push-to-Talk depuis le navigateur puis depuis le CoreS3
 - **Prérequis** : QUICK-02 réussi, état `PRET`.

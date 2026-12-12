@@ -18,6 +18,21 @@ enum class DisplayState : uint8_t {
   OFFLINE
 };
 
+enum class MainButtonAction : uint8_t {
+  NONE = 0,
+  START_CAPTURE,
+  FINISH_CAPTURE,
+  INTERRUPT_STOP,
+  RECOVER_ERROR
+};
+
+struct ContextualButtonSpec {
+  const char* label = "INDISPONIBLE";
+  uint16_t color = 0x9CF3;
+  bool enabled = false;
+  MainButtonAction action = MainButtonAction::NONE;
+};
+
 struct DisplayViewModel {
   String assistantName = "Oscar";
   String provider = "gemini";
@@ -26,8 +41,8 @@ struct DisplayViewModel {
   bool muted = false;
   bool wifiConnected = false;
   int32_t wifiRssi = 0;
-  String sessionLabel = "Hors ligne";
   String infoLine = "";
+  bool canRecoverError = false;
   DisplayState state = DisplayState::BOOTING;
 };
 
@@ -39,12 +54,13 @@ class DisplayUI {
 
   static const char* displayStateToCode(DisplayState state);
   static const char* displayStateToFrench(DisplayState state);
+  static ContextualButtonSpec resolveContextualButton(const DisplayViewModel& vm);
 
  private:
   void renderFull(const DisplayViewModel& vm);
   void drawHeader(const DisplayViewModel& vm);
   void drawStatusArea(const DisplayViewModel& vm);
-  void drawButtons(const DisplayViewModel& vm);
+  void drawMainButton(const DisplayViewModel& vm);
   bool hasChanged(const DisplayViewModel& vm) const;
 
   std::function<void()> onMainButton_;

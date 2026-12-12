@@ -1,5 +1,24 @@
 # Changelog — VoiceKit-Studio
 
+## [0.1.0.2] - 2026-12-12
+
+### Amélioré (Simplification de l'ergonomie)
+- **Interface tactile du CoreS3 (`DisplayUI`)** :
+  - Suppression du bouton STOP secondaire permanent ; remplacement par un **unique bouton contextuel centré (296 × 70 px)** partageant la même logique pour l'affichage et le tactile : `PARLER` (vert, prêt), `TERMINER` (bleu, écoute), `ANNULER` (orange, traitement), `STOP` (rouge, réponse), `CONNEXION...` / `INDISPONIBLE` (gris désactivé), et `REESSAYER` en cas d'erreur uniquement si la récupération est réellement disponible.
+  - Suppression des informations techniques internes sur l'écran principal (`RESTITUTION_EN_COURS`, identifiants internes d'états, session redondante), conservées dans les diagnostics Web.
+  - Conservation de l'anti-rebond, de la protection contre les doubles captures et du mécanisme d'interruption prioritaire `STOP` sans déclenchement d'état suivant sur doigt maintenu.
+- **Bandeau supérieur unifié dans l'interface Web** :
+  - Bandeau fixe (sticky) commun à toutes les rubriques avec trois commandes globales : **Essayer** (bleu), **Enregistrer** (vert) et **Restaurer** (neutre avec bordure, confirmation uniquement si des modifications non enregistrées vont être perdues), visuellement séparées du bouton **Connecter / Déconnecter**.
+  - Suppression des boutons redondants (`Appliquer`, `Appliquer les paramètres vocaux`, `Appliquer le fournisseur sur le CoreS3`, `Appliquer temporairement`, `Appliquer les réglages audio`, `Enregistrer durablement`, `Enregistrer le profil actif sur le CoreS3`).
+  - Indicateur d'état unique sans jargon technique (`Hors connexion`, `Modifications en attente`, `Essai en cours`, `Configuration enregistrée`, `Synchronisation nécessaire`, `Redémarrage nécessaire`) et désactivation automatique des boutons sans effet.
+- **Page Voix et langue** :
+  - Bouton unique **« Écouter sur le CoreS3 »** orchestrant de manière événementielle l'application temporaire des seuls paramètres vocaux modifiés (sans toucher aux modifications en attente dans les autres rubriques et sans écriture permanente), l'attente effective de la disponibilité de la session (sans délai arbitraire), puis la lecture (`Préparation de la voix…` → `Lecture en cours…`) avec interruption immédiate possible.
+  - Remplacement des badges répétés « Directive textuelle » par une information synthétique accompagnée d'une rubrique repliable « En savoir plus ».
+- **Aperçu CoreS3 en direct dans le navigateur** :
+  - Harmonisation complète avec le bouton contextuel unique du CoreS3 (`PARLER`, `TERMINER`, `ANNULER`, `STOP`), opérationnel dans le navigateur et synchronisé en temps réel avec l'appareil, avec suppression des commandes de conversation redondantes.
+- **Tests automatisés et plan de validation** :
+  - Ajout des tests automatisés UX et non-régression dans `tests/voicekit-studio.test.mjs` et des tests matériels ciblés `UX-01` à `UX-05` dans `docs/TEST_PLAN.md`.
+
 ## [0.1.0.1] - 2026-12-12
 
 ### Corrigé (Correctif QUICK-03)

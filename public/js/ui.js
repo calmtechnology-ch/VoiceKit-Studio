@@ -4,10 +4,13 @@
  */
 
 import {
+  CONFIG_STATUS_META,
   MAX_SYSTEM_PROMPT_LENGTH,
   SUPPORTED_LANGUAGES,
   buildEffectivePromptPreview,
+  computeConfigActionStates,
   computeSyncStatus,
+  getContextualButtonSpec,
   normalizeProvider,
 } from './configuration.js';
 
@@ -123,37 +126,46 @@ export function renderChrome(state) {
   const vkEl = document.getElementById('sidebar-vk');
   if (vkEl) vkEl.textContent = state.deviceInfo?.voiceKitVersion ? `v${state.deviceInfo.voiceKitVersion}` : '—';
 
-  // Topbar sync badge
+  // Topbar sync badge (indicateur unique sans jargon technique RAM/NVS)
   const syncStatus = computeSyncStatus({
     connected,
     draftConfig: state.draftConfig,
     appliedConfig: state.appliedConfig,
     savedConfig: state.savedConfig,
+    syncUncertain: Boolean(state.syncUncertain),
+    promptRequiresReboot: Boolean(state.promptRequiresReboot),
   });
 
   const syncEl = document.getElementById('sync-badge');
   if (syncEl) {
-    const map = {
-      unsynced: ['Non synchronisé', 'badge-neutral'],
-      modified: ['Configuration modifiée', 'badge-warning'],
-      applied: ['Appliquée temporairement (RAM)', 'badge-primary'],
-      saved: ['Enregistrée sur le CoreS3', 'badge-success'],
-    };
-    const [label, cls] = map[syncStatus];
-    syncEl.textContent = label;
-    syncEl.className = `badge ${cls}`;
+    const meta = CONFIG_STATUS_META[syncStatus] || CONFIG_STATUS_META.offline;
+    syncEl.textContent = meta.label;
+    syncEl.className = `badge ${meta.badgeClass}`;
   }
 
-  // Topbar buttons
+  // Topbar global action buttons (Essayer, Enregistrer, Restaurer + Connecter/Déconnecter séparé)
+  const actionStates = computeConfigActionStates({
+    connected,
+    draftConfig: state.draftConfig,
+    appliedConfig: state.appliedConfig,
+    savedConfig: state.savedConfig,
+    syncUncertain: Boolean(state.syncUncertain),
+  });
+
+  const btnTry = document.getElementById('btn-try');
+  if (btnTry) btnTry.disabled = !actionStates.canTry || Boolean(state.configBusy);
+
+  const btnSave = document.getElementById('btn-save');
+  if (btnSave) btnSave.disabled = !actionStates.canSave || Boolean(state.configBusy);
+
+  const btnRestore = document.getElementById('btn-restore');
+  if (btnRestore) btnRestore.disabled = !actionStates.canRestore || Boolean(state.configBusy);
+
   const btnConnect = document.getElementById('btn-connect');
   if (btnConnect) {
     btnConnect.textContent = connected ? 'Déconnecter' : 'Connecter le CoreS3';
     btnConnect.className = connected ? 'btn btn-secondary' : 'btn btn-primary';
   }
-  const btnApply = document.getElementById('btn-apply');
-  if (btnApply) btnApply.disabled = !connected;
-  const btnSave = document.getElementById('btn-save');
-  if (btnSave) btnSave.disabled = !connected;
 
   // Live CoreS3 panel (strictly real deviceStatus)
   const liveBadge = document.getElementById('live-state-badge');
@@ -167,7 +179,9 @@ export function renderChrome(state) {
       ? 'listening'
       : stateCode === 'SPEAKING'
       ? 'speaking'
-      : stateCode === 'PROCESSING' || stateCode === 'WIFI_CONNECTING' || stateCode === 'AI_CONNECTING'
+      : stateCode === 'PROCESSING'
+      ? 'processing'
+      : stateCode === 'WIFI_CONNECTING' || stateCode === 'AI_CONNECTING' || stateCode === 'BOOTING'
       ? 'connecting'
       : stateCode === 'ERROR'
       ? 'error'
@@ -178,8 +192,10 @@ export function renderChrome(state) {
     liveBadge.className = `badge ${
       stateCode === 'READY'
         ? 'badge-success'
-        : stateCode === 'ERROR'
+        : stateCode === 'SPEAKING' || stateCode === 'ERROR'
         ? 'badge-danger'
+        : stateCode === 'PROCESSING' || stateCode === 'WIFI_CONNECTING' || stateCode === 'AI_CONNECTING' || stateCode === 'BOOTING'
+        ? 'badge-warning'
         : connected
         ? 'badge-primary'
         : 'badge-neutral'
@@ -199,26 +215,25 @@ export function renderChrome(state) {
   document.getElementById('cs3-vol').textContent =
     connected && status ? (status.muted ? 'MUET' : `${status.volume} %`) : '—';
   document.getElementById('cs3-voice').textContent = connected && status ? status.voice : '—';
-  document.getElementById('cs3-session').textContent = connected && status ? status.sessionState : '—';
-  document.getElementById('cs3-ind-mic').textContent =
-    connected && status ? `Micro : ${status.micActive ? 'ACTIF' : 'inactif'}` : 'Micro : —';
-  document.getElementById('cs3-ind-audio').textContent =
-    connected && status ? `Audio : ${status.audioPlaying ? 'LECTURE' : 'inactif'}` : 'Audio : —';
   document.getElementById('cs3-info').textContent =
     connected && status ? status.infoLine || 'Prêt' : 'Connectez le CoreS3 en USB.';
 
   const rmsPct = connected && status ? Math.min(100, Math.round(((status.micLevelRms || 0) / 8000) * 100)) : 0;
   document.getElementById('cs3-meter-bar').style.width = `${rmsPct}%`;
 
-  const mainLbl = document.getElementById('cs3-main-label');
-  mainLbl.textContent =
-    stateCode === 'LISTENING' ? 'TERMINER' : stateCode === 'SPEAKING' ? 'STOP' : 'PARLER';
-
-  // Live action buttons
-  document.getElementById('btn-live-test').disabled = !connected;
-  document.getElementById('btn-live-talk').disabled = !connected || (status && status.micActive);
-  document.getElementById('btn-live-finish').disabled = !connected || !(status && status.micActive);
-  document.getElementById('btn-live-stop').disabled = !connected;
+  // Bouton contextuel unique (mêmes règles que le CoreS3 physique)
+  const mainBtn = document.getElementById('cs3-main-btn');
+  if (mainBtn) {
+    const spec = getContextualButtonSpec({
+      connected,
+      deviceStatus: status,
+      voicePreviewPhase: state.voicePreviewPhase || 'idle',
+    });
+    mainBtn.textContent = spec.label;
+    mainBtn.className = `cs3-main-btn tone-${spec.tone}`;
+    mainBtn.disabled = !spec.enabled;
+    mainBtn.dataset.ctxAction = spec.action || '';
+  }
 
   // Mini event list
   const listEl = document.getElementById('live-events-list');
@@ -318,11 +333,11 @@ function renderDashboard(state) {
             </div>`
       }
       <div class="btn-row" style="margin-top: 14px;">
-        <button class="btn btn-primary" data-action="connect">${connected ? 'Déconnecter' : 'Connecter le CoreS3'}</button>
-        <button class="btn btn-secondary" data-action="read-config" ${!connected ? 'disabled' : ''}>Lire la configuration</button>
-        <button class="btn btn-secondary" data-action="apply-config" ${!connected ? 'disabled' : ''}>Appliquer</button>
-        <button class="btn btn-success" data-action="save-config" ${!connected ? 'disabled' : ''}>Enregistrer sur le CoreS3</button>
-        <button class="btn btn-secondary" data-action="restore-config" ${!connected ? 'disabled' : ''}>Restaurer la configuration enregistrée</button>
+        ${
+          !connected
+            ? '<button class="btn btn-primary" data-action="connect">Connecter le CoreS3</button>'
+            : '<button class="btn btn-secondary" data-action="read-config">Relire depuis le CoreS3</button>'
+        }
       </div>
     </div>
 
@@ -334,7 +349,7 @@ function renderDashboard(state) {
         <div class="kv-item"><span class="kv-key">Clé Gemini disponible</span><span class="kv-val">${st ? (st.geminiKeyAvailable ? 'Oui' : 'Non') : '—'}</span></div>
         <div class="kv-item"><span class="kv-key">Clé OpenAI disponible</span><span class="kv-val">${st ? (st.openaiKeyAvailable ? 'Oui' : 'Non') : '—'}</span></div>
       </div>
-      <p class="help-text">Les clés API restent exclusivement dans <code>firmware/include/secrets.h</code> et ne sont jamais transmises au navigateur ni stockées en NVS.</p>
+      <p class="help-text">Les clés API restent exclusivement dans <code>firmware/include/secrets.h</code> et ne sont jamais transmises au navigateur.</p>
     </div>
   `;
 }
@@ -396,9 +411,9 @@ function renderAi(state) {
           ? `<div class="alert error" style="margin-top:12px;">Dernière erreur signalée par le CoreS3 : ${esc(st.lastError)}</div>`
           : ''
       }
-      <div class="btn-row" style="margin-top: 14px;">
-        <button class="btn btn-primary" data-action="apply-config" ${!connected ? 'disabled' : ''}>Appliquer le fournisseur sur le CoreS3</button>
-      </div>
+      <p class="help-text" style="margin-top: 12px;">
+        Utilisez <strong>Essayer</strong> ou <strong>Enregistrer</strong> dans le bandeau supérieur pour appliquer votre choix sur le CoreS3.
+      </p>
     </div>
   `;
 }
@@ -406,6 +421,9 @@ function renderAi(state) {
 function renderVoice(state) {
   const connected = state.connectionState === 'connected';
   const cfg = state.draftConfig;
+  const previewPhase = state.voicePreviewPhase || 'idle';
+  const isPreparing = previewPhase === 'preparing';
+  const isSpeaking = previewPhase === 'speaking';
   const catalog = state.voiceCatalog[cfg.provider] || [];
   const filtered =
     state.voiceGenderFilter === 'all'
@@ -417,7 +435,7 @@ function renderVoice(state) {
       <h2>Langue et paramètres vocaux</h2>
       <div class="grid-2">
         <div class="field">
-          <label for="cfg-language">Langue <span class="badge badge-neutral">Directive textuelle</span></label>
+          <label for="cfg-language">Langue</label>
           <select id="cfg-language" data-field="language">
             ${SUPPORTED_LANGUAGES.map(
               (l) => `<option value="${l.code}" ${cfg.language === l.code ? 'selected' : ''}>${esc(l.label)}</option>`
@@ -425,7 +443,7 @@ function renderVoice(state) {
           </select>
         </div>
         <div class="field">
-          <label for="cfg-style">Style d'élocution <span class="badge badge-neutral">Directive textuelle</span></label>
+          <label for="cfg-style">Style d'élocution</label>
           <select id="cfg-style" data-field="style">
             <option value="natural" ${cfg.style === 'natural' ? 'selected' : ''}>Naturel</option>
             <option value="professional" ${cfg.style === 'professional' ? 'selected' : ''}>Professionnel</option>
@@ -434,7 +452,7 @@ function renderVoice(state) {
           </select>
         </div>
         <div class="field">
-          <label for="cfg-tone">Ton vocal <span class="badge badge-neutral">Directive textuelle</span></label>
+          <label for="cfg-tone">Ton vocal</label>
           <select id="cfg-tone" data-field="tone">
             <option value="neutral" ${cfg.tone === 'neutral' ? 'selected' : ''}>Neutre</option>
             <option value="calm" ${cfg.tone === 'calm' ? 'selected' : ''}>Calme</option>
@@ -444,15 +462,21 @@ function renderVoice(state) {
           </select>
         </div>
         <div class="field">
-          <label for="cfg-accent">Accent souhaité (optionnel) <span class="badge badge-neutral">Directive textuelle</span></label>
+          <label for="cfg-accent">Accent souhaité (optionnel)</label>
           <input type="text" id="cfg-accent" data-field="accent" maxlength="64" value="${esc(cfg.accent)}" placeholder="Ex. suisse romand, britannique doux…" />
         </div>
       </div>
       <p class="help-text">
-        <strong>Paramètres natifs du fournisseur</strong> : fournisseur (${esc(providerLabel(cfg.provider))}) et identifiant de voix.
-        <strong>Directives textuelles VoiceKit</strong> : langue, style, ton et accent.
-        <em>Note : VoiceKit v0.6.7.2 ne propose pas de paramètre natif de débit de parole.</em>
+        Le fournisseur et la voix sont des paramètres natifs ; la langue, le style, le ton et l'accent sont transmis comme préférences textuelles.
       </p>
+      <details class="advanced-section">
+        <summary>En savoir plus</summary>
+        <p class="help-text" style="margin-top:8px;">
+          <strong>Paramètres natifs du fournisseur</strong> : fournisseur actif (${esc(providerLabel(cfg.provider))}) et identifiant de voix.<br />
+          <strong>Préférences textuelles</strong> : langue, style d'élocution, ton vocal et accent sont guidés par les consignes de VoiceKit.<br />
+          <em>Note : VoiceKit v0.6.7.2 ne propose pas de paramètre natif de débit de parole.</em>
+        </p>
+      </details>
     </div>
 
     <div class="card">
@@ -462,13 +486,19 @@ function renderVoice(state) {
         <input type="text" id="test-voice-text" value="${esc(state.testPhrase)}" />
       </div>
       <div class="btn-row">
-        <button class="btn btn-primary" data-action="test-voice" ${!connected ? 'disabled' : ''}>Écouter sur le CoreS3</button>
-        <button class="btn btn-secondary" data-action="apply-config" ${!connected ? 'disabled' : ''}>Appliquer les paramètres vocaux</button>
+        <button class="btn btn-primary" data-action="test-voice" ${!connected || isPreparing ? 'disabled' : ''}>Écouter sur le CoreS3</button>
+        ${
+          isPreparing
+            ? '<span class="voice-preview-status">Préparation de la voix…</span><button class="btn btn-danger btn-sm" data-action="stop">Annuler</button>'
+            : isSpeaking
+            ? '<span class="voice-preview-status">Lecture en cours…</span><button class="btn btn-danger btn-sm" data-action="stop">STOP</button>'
+            : ''
+        }
       </div>
     </div>
 
     <div class="card">
-      <h2>Voix disponibles pour ${esc(providerLabel(cfg.provider))} <span class="badge badge-primary">Natif fournisseur</span></h2>
+      <h2>Voix disponibles pour ${esc(providerLabel(cfg.provider))}</h2>
       <div class="pill-filters">
         ${[
           ['all', 'Toutes'],
@@ -493,7 +523,7 @@ function renderVoice(state) {
             </div>
             <div class="help-text">${esc(v.description)}</div>
             <div class="btn-row">
-              <button class="btn btn-secondary btn-sm" data-action="preview-voice" data-voice="${esc(v.id)}" ${!connected ? 'disabled' : ''}>Écouter</button>
+              <button class="btn btn-secondary btn-sm" data-action="preview-voice" data-voice="${esc(v.id)}" ${!connected || isPreparing ? 'disabled' : ''}>Écouter</button>
               <button class="btn ${cfg.voice === v.id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-action="select-voice" data-voice="${esc(v.id)}">
                 ${cfg.voice === v.id ? 'Sélectionnée' : 'Sélectionner'}
               </button>
@@ -553,13 +583,8 @@ function renderPersonality(state) {
         <textarea id="cfg-systemPrompt" data-field="systemPrompt" maxlength="${MAX_SYSTEM_PROMPT_LENGTH}">${esc(cfg.systemPrompt)}</textarea>
       </div>
 
-      <div class="btn-row">
-        <button class="btn btn-primary" data-action="apply-config" ${!connected ? 'disabled' : ''}>Appliquer temporairement</button>
-        <button class="btn btn-secondary" data-action="restore-prompt" ${!state.appliedConfig ? 'disabled' : ''}>Restaurer les instructions précédentes</button>
-        <button class="btn btn-success" data-action="save-config" ${!connected ? 'disabled' : ''}>Enregistrer durablement</button>
-      </div>
       <p class="help-text" style="margin-top:8px;">
-        Information VoiceKit v0.6.7.2 : les nouvelles instructions conversationnelles enregistrées en NVS sont pleinement injectées dans <code>conversationInstruction</code> au démarrage du CoreS3.
+        Utilisez <strong>Enregistrer</strong> dans le bandeau supérieur puis redémarrez le CoreS3 pour activer pleinement les nouvelles instructions conversationnelles.
       </p>
     </div>
 
@@ -637,7 +662,6 @@ function renderAudio(state) {
       </details>
 
       <div class="btn-row" style="margin-top:14px;">
-        <button class="btn btn-primary" data-action="apply-config" ${!connected ? 'disabled' : ''}>Appliquer les réglages audio</button>
         <button class="btn btn-secondary" data-action="reset-mic-defaults">Valeurs recommandées VoiceKit</button>
       </div>
     </div>
@@ -663,11 +687,9 @@ function renderInteraction(state) {
         <div class="kv-item"><span class="kv-key">Silence</span><span class="kv-val">Rejet local sans envoi inutile</span></div>
         <div class="kv-item"><span class="kv-key">STOP</span><span class="kv-val">Prioritaire immédiat</span></div>
       </div>
-      <div class="btn-row">
-        <button class="btn btn-primary" data-action="start-capture" ${!connected || st?.micActive ? 'disabled' : ''}>1. Parler</button>
-        <button class="btn btn-success" data-action="finish-capture" ${!connected || !st?.micActive ? 'disabled' : ''}>2. Terminer</button>
-        <button class="btn btn-danger" data-action="stop" ${!connected ? 'disabled' : ''}>STOP immédiat</button>
-      </div>
+      <p class="help-text">
+        Utilisez le bouton principal sur l'aperçu du CoreS3 à droite ou directement sur l'écran tactile de l'appareil (<strong>PARLER</strong> → <strong>TERMINER</strong> → <strong>ANNULER</strong> / <strong>STOP</strong>).
+      </p>
     </div>
 
     <div class="card">
@@ -724,9 +746,9 @@ function renderProfiles(state) {
           })
           .join('')}
       </div>
-      <div class="btn-row" style="margin-top:14px;">
-        <button class="btn btn-success" data-action="save-config" ${!connected ? 'disabled' : ''}>Enregistrer le profil actif sur le CoreS3</button>
-      </div>
+      <p class="help-text" style="margin-top:12px;">
+        Après avoir chargé un profil, utilisez <strong>Essayer</strong> ou <strong>Enregistrer</strong> dans le bandeau supérieur.
+      </p>
     </div>
   `;
 }

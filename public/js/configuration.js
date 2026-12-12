@@ -299,24 +299,161 @@ export function configsEqual(a, b) {
   return JSON.stringify(stripSecretsAndUnknownFields(a)) === JSON.stringify(stripSecretsAndUnknownFields(b));
 }
 
+export const VOICE_CONFIG_FIELDS = Object.freeze([
+  'provider',
+  'voice',
+  'language',
+  'style',
+  'tone',
+  'accent',
+]);
+
 /**
- * Calcule l'état de synchronisation visible :
- * - 'unsynced' : non connecté ou jamais synchronisé
- * - 'modified' : draft != applied
- * - 'applied'  : draft == applied mais applied != saved
- * - 'saved'    : draft == applied == saved
+ * Extrait uniquement les champs vocaux modifiés entre draftConfig et appliedConfig,
+ * sans jamais embarquer les modifications effectuées dans les autres rubriques.
  */
-export function computeSyncStatus({ connected, draftConfig, appliedConfig, savedConfig }) {
-  if (!connected || !appliedConfig) {
-    return 'unsynced';
+export function extractVoicePatch(draftConfig, appliedConfig) {
+  if (!draftConfig || typeof draftConfig !== 'object') return {};
+  const patch = {};
+  for (const field of VOICE_CONFIG_FIELDS) {
+    const draftVal = draftConfig[field] ?? '';
+    const appliedVal = appliedConfig ? appliedConfig[field] ?? '' : undefined;
+    if (!appliedConfig || draftVal !== appliedVal) {
+      patch[field] = draftVal;
+    }
+  }
+  return patch;
+}
+
+export const CONFIG_STATUS_META = Object.freeze({
+  offline: {
+    label: 'Hors connexion',
+    badgeClass: 'badge-neutral',
+    color: 'gray',
+  },
+  pending_changes: {
+    label: 'Modifications en attente',
+    badgeClass: 'badge-warning',
+    color: 'orange',
+  },
+  trial_active: {
+    label: 'Essai en cours',
+    badgeClass: 'badge-primary',
+    color: 'blue',
+  },
+  saved: {
+    label: 'Configuration enregistrée',
+    badgeClass: 'badge-success',
+    color: 'green',
+  },
+  sync_needed: {
+    label: 'Synchronisation nécessaire',
+    badgeClass: 'badge-danger',
+    color: 'red',
+  },
+  reboot_required: {
+    label: 'Redémarrage nécessaire',
+    badgeClass: 'badge-warning',
+    color: 'orange',
+  },
+});
+
+/**
+ * Calcule l'état unique de configuration affiché dans le bandeau supérieur :
+ * - 'offline'         : GRIS   — Hors connexion
+ * - 'sync_needed'     : ROUGE  — Synchronisation nécessaire
+ * - 'pending_changes' : ORANGE — Modifications en attente
+ * - 'trial_active'    : BLEU   — Essai en cours
+ * - 'reboot_required' : ORANGE — Redémarrage nécessaire
+ * - 'saved'           : VERT   — Configuration enregistrée
+ */
+export function computeSyncStatus({
+  connected,
+  draftConfig,
+  appliedConfig,
+  savedConfig,
+  syncUncertain = false,
+  promptRequiresReboot = false,
+}) {
+  if (!connected) {
+    return 'offline';
+  }
+  if (syncUncertain || !appliedConfig) {
+    return 'sync_needed';
   }
   if (!configsEqual(draftConfig, appliedConfig)) {
-    return 'modified';
+    return 'pending_changes';
   }
   if (savedConfig && configsEqual(appliedConfig, savedConfig)) {
-    return 'saved';
+    return promptRequiresReboot ? 'reboot_required' : 'saved';
   }
-  return 'applied';
+  return 'trial_active';
+}
+
+/**
+ * Détermine l'activation des 3 boutons globaux (Essayer, Enregistrer, Restaurer).
+ */
+export function computeConfigActionStates({
+  connected,
+  draftConfig,
+  appliedConfig,
+  savedConfig,
+  syncUncertain = false,
+}) {
+  if (!connected) {
+    return {
+      canTry: false,
+      canSave: false,
+      canRestore: false,
+      hasUnsavedChanges: false,
+    };
+  }
+  const draftDiffersFromApplied = !appliedConfig || !configsEqual(draftConfig, appliedConfig);
+  const draftDiffersFromSaved = !savedConfig || !configsEqual(draftConfig, savedConfig);
+  const appliedDiffersFromSaved = !savedConfig || !appliedConfig || !configsEqual(appliedConfig, savedConfig);
+
+  return {
+    canTry: Boolean(syncUncertain || draftDiffersFromApplied),
+    canSave: Boolean(syncUncertain || draftDiffersFromSaved || appliedDiffersFromSaved),
+    canRestore: Boolean(savedConfig && (syncUncertain || draftDiffersFromSaved || appliedDiffersFromSaved)),
+    hasUnsavedChanges: Boolean(savedConfig && (draftDiffersFromSaved || appliedDiffersFromSaved)),
+  };
+}
+
+/**
+ * Règle unique du bouton contextuel principal du CoreS3 (identique sur l'appareil et le navigateur).
+ */
+export function getContextualButtonSpec({ connected, deviceStatus, voicePreviewPhase = 'idle' }) {
+  if (!connected || !deviceStatus) {
+    return { label: 'INDISPONIBLE', tone: 'disabled', enabled: false, action: null };
+  }
+
+  // Pendant une lecture vocale ou sa préparation asynchrone, STOP / ANNULER reste immédiatement accessible
+  if (voicePreviewPhase === 'speaking' || deviceStatus.state === 'SPEAKING' || deviceStatus.audioPlaying) {
+    return { label: 'STOP', tone: 'red', enabled: true, action: 'stop' };
+  }
+  if (voicePreviewPhase === 'preparing' || deviceStatus.state === 'PROCESSING') {
+    return { label: 'ANNULER', tone: 'orange', enabled: true, action: 'stop' };
+  }
+
+  switch (deviceStatus.state) {
+    case 'READY':
+      return { label: 'PARLER', tone: 'green', enabled: true, action: 'start_capture' };
+    case 'LISTENING':
+      return { label: 'TERMINER', tone: 'blue', enabled: true, action: 'finish_capture' };
+    case 'BOOTING':
+    case 'WIFI_CONNECTING':
+    case 'AI_CONNECTING':
+      return { label: 'CONNEXION...', tone: 'disabled', enabled: false, action: null };
+    case 'ERROR':
+      if (deviceStatus.canRecoverError) {
+        return { label: 'RÉESSAYER', tone: 'orange', enabled: true, action: 'stop' };
+      }
+      return { label: 'INDISPONIBLE', tone: 'disabled', enabled: false, action: null };
+    case 'OFFLINE':
+    default:
+      return { label: 'INDISPONIBLE', tone: 'disabled', enabled: false, action: null };
+  }
 }
 
 export function buildEffectivePromptPreview(cfg) {

@@ -1,12 +1,14 @@
 /**
- * Contrôleur principal de VoiceKit-Studio v0.1.0.
+ * Contrôleur principal de VoiceKit-Studio v0.1.0.2.
  */
 
 import {
   DEFAULT_VOICE_CATALOG,
   RECOMMENDED_MIC_CONFIG,
   cloneConfig,
+  computeConfigActionStates,
   createDefaultConfig,
+  getContextualButtonSpec,
   getDefaultVoiceForProvider,
   isVoiceCompatible,
   normalizeProvider,
@@ -17,6 +19,7 @@ import { createDiagnosticsManager } from './diagnostics.js';
 import { createProfilesManager } from './profiles.js';
 import { createSerialClient } from './serialClient.js';
 import { renderActiveTab, renderChrome } from './ui.js';
+import { createVoicePreviewController } from './voicePreview.js';
 
 const DEFAULT_TEST_PHRASE =
   "Bonjour Philippe, je suis votre assistant vocal. Comment puis-je vous aider aujourd'hui ?";
@@ -30,6 +33,10 @@ const state = {
   draftConfig: createDefaultConfig(),
   appliedConfig: null,
   savedConfig: null,
+  syncUncertain: false,
+  promptRequiresReboot: false,
+  configBusy: false,
+  voicePreviewPhase: 'idle',
   voiceCatalog: cloneConfig(DEFAULT_VOICE_CATALOG),
   voiceGenderFilter: 'all',
   logFilter: 'all',
@@ -68,6 +75,10 @@ const serial = createSerialClient({
       state.deviceStatus = null;
       state.appliedConfig = null;
       state.savedConfig = null;
+      state.syncUncertain = false;
+      state.promptRequiresReboot = false;
+      state.configBusy = false;
+      voicePreview.cancel('CoreS3 déconnecté.');
     }
     state.diagnosticsManager.addLog(
       connectionState === 'connected' ? 'info' : 'warn',
@@ -127,18 +138,20 @@ const serial = createSerialClient({
           if (data.voice) state.appliedConfig.voice = data.voice;
           if (data.language) state.appliedConfig.language = data.language;
         }
+        state.syncUncertain = false;
         state.diagnosticsManager.addLog(
           'info',
           'Config',
           `Profil appliqué (${normalizedProv || data.provider} / ${data.voice}).`
         );
-        showAlert('success', `Configuration appliquée sur le CoreS3 (${data.voice}).`);
+        if (state.voicePreviewPhase === 'idle') {
+          showAlert('success', `Configuration appliquée sur le CoreS3 (${data.voice}).`);
+        }
         renderAll();
         break;
       }
       case 'config_saved':
-        state.diagnosticsManager.addLog('info', 'NVS', `Profil « ${data.profileName} » enregistré (${data.bytes} o).`);
-        showAlert('success', `Configuration enregistrée sur le CoreS3 (${data.bytes} octets).`);
+        state.diagnosticsManager.addLog('info', 'Config', `Profil « ${data.profileName} » enregistré (${data.bytes} o).`);
         renderAll();
         break;
       case 'audio_started':
@@ -172,6 +185,7 @@ const serial = createSerialClient({
         renderAll();
         break;
     }
+    voicePreview.notifyEvent(ev, data);
   },
   onFirmwareLog: (line) => {
     if (line.includes('ERREUR') || line.includes('ERROR') || line.includes('ECHEC')) {
@@ -188,6 +202,24 @@ const serial = createSerialClient({
       state.diagnosticsManager.addLog('info', 'FW', line);
     }
   },
+});
+
+const voicePreview = createVoicePreviewController({
+  serial,
+  getState: () => state,
+  onAppliedConfig: (activeCfg) => {
+    state.appliedConfig = activeCfg;
+    state.syncUncertain = false;
+    renderChrome(state);
+  },
+  onPhaseChange: (nextPhase) => {
+    state.voicePreviewPhase = nextPhase;
+    renderChrome(state);
+    if (state.activeTab === 'voice') {
+      renderActiveTab(state);
+    }
+  },
+  onAlert: (type, message, durationMs) => showAlert(type, message, durationMs),
 });
 
 async function syncFromDevice() {
@@ -216,6 +248,9 @@ async function syncFromDevice() {
     state.appliedConfig = stripSecretsAndUnknownFields(cfgResp.data.active);
     state.draftConfig = cloneConfig(state.appliedConfig);
     state.savedConfig = cfgResp.data.saved ? stripSecretsAndUnknownFields(cfgResp.data.saved) : null;
+    state.syncUncertain = false;
+  } else {
+    state.syncUncertain = true;
   }
   renderAll();
 }
@@ -229,7 +264,7 @@ async function handleConnectToggle() {
   try {
     await serial.connect();
     await syncFromDevice();
-    showAlert('success', 'CoreS3 connecté et configuration lue.');
+    showAlert('success', 'CoreS3 connecté et configuration synchronisée.');
   } catch (err) {
     showAlert('error', err.message, 8000);
   }
@@ -243,6 +278,8 @@ async function handleApplyConfig(partialPatch = null) {
       showAlert('error', check.errors.join(' '), 7000);
       return;
     }
+    state.configBusy = true;
+    renderChrome(state);
   }
   try {
     const resp = await serial.applyConfig(payload);
@@ -250,24 +287,37 @@ async function handleApplyConfig(partialPatch = null) {
       showAlert('error', resp.message || resp.error || "Échec d'application.", 7000);
       return;
     }
+    state.syncUncertain = false;
     if (resp.data?.active) {
       state.appliedConfig = stripSecretsAndUnknownFields(resp.data.active);
       if (!partialPatch) state.draftConfig = cloneConfig(state.appliedConfig);
     }
     if (resp.data?.promptRequiresReboot) {
-      showAlert(
-        'warning',
-        'Configuration appliquée en RAM. Enregistrez puis redémarrez le CoreS3 pour activer les nouvelles instructions conversationnelles (limite VoiceKit v0.6.7.2).',
-        9000
-      );
-    } else if (resp.data?.async) {
-      showAlert('info', 'Changement transmis au CoreS3, reconnexion de la session IA en cours…');
-    } else {
-      showAlert('success', 'Configuration appliquée temporairement en RAM.');
+      state.promptRequiresReboot = true;
+    }
+    if (!partialPatch) {
+      if (resp.data?.promptRequiresReboot) {
+        showAlert(
+          'warning',
+          'Réglages appliqués pour essai. Enregistrez puis redémarrez le CoreS3 pour activer les nouvelles instructions conversationnelles.',
+          9000
+        );
+      } else if (resp.data?.async) {
+        showAlert('info', 'Changement transmis au CoreS3, reconnexion en cours…');
+      } else {
+        showAlert('success', 'Réglages appliqués temporairement sur le CoreS3.');
+      }
     }
     renderAll();
   } catch (err) {
+    state.syncUncertain = true;
     showAlert('error', err.message, 7000);
+    renderChrome(state);
+  } finally {
+    if (!partialPatch) {
+      state.configBusy = false;
+      renderChrome(state);
+    }
   }
 }
 
@@ -277,53 +327,131 @@ async function handleSaveConfig() {
     showAlert('error', check.errors.join(' '), 7000);
     return;
   }
+  state.configBusy = true;
+  renderChrome(state);
   try {
     const resp = await serial.saveConfig(state.draftConfig);
     if (!resp.ok || !resp.data?.persisted) {
       showAlert('error', resp.message || "Échec de l'enregistrement sur le CoreS3.", 7000);
       return;
     }
+    state.syncUncertain = false;
     state.savedConfig = stripSecretsAndUnknownFields(resp.data.saved);
     state.appliedConfig = cloneConfig(state.savedConfig);
     state.draftConfig = cloneConfig(state.savedConfig);
-    showAlert('success', `Configuration enregistrée durablement sur le CoreS3 (${resp.data.bytes} octets).`);
+    if (resp.data?.promptRequiresReboot) {
+      state.promptRequiresReboot = true;
+    }
+    if (state.promptRequiresReboot) {
+      showAlert(
+        'warning',
+        "Configuration enregistrée sur le CoreS3. Redémarrez l'appareil pour activer les nouvelles instructions conversationnelles.",
+        9000
+      );
+    } else {
+      showAlert('success', 'Configuration enregistrée sur le CoreS3.');
+    }
     renderAll();
   } catch (err) {
+    state.syncUncertain = true;
     showAlert('error', err.message, 7000);
+    renderChrome(state);
+  } finally {
+    state.configBusy = false;
+    renderChrome(state);
   }
 }
 
 async function handleRestoreConfig() {
+  const actions = computeConfigActionStates({
+    connected: state.connectionState === 'connected',
+    draftConfig: state.draftConfig,
+    appliedConfig: state.appliedConfig,
+    savedConfig: state.savedConfig,
+    syncUncertain: state.syncUncertain,
+  });
+
+  if (actions.hasUnsavedChanges) {
+    const confirmed = window.confirm(
+      'Des modifications non enregistrées vont être perdues. Revenir aux derniers réglages enregistrés sur le CoreS3 ?'
+    );
+    if (!confirmed) return;
+  }
+
+  state.configBusy = true;
+  renderChrome(state);
   try {
     const resp = await serial.restoreConfig();
     if (!resp.ok) {
       showAlert('error', resp.message || 'Impossible de restaurer la configuration.', 7000);
       return;
     }
+    state.syncUncertain = false;
     state.appliedConfig = stripSecretsAndUnknownFields(resp.data.active);
     state.savedConfig = cloneConfig(state.appliedConfig);
     state.draftConfig = cloneConfig(state.appliedConfig);
-    showAlert('success', 'Dernière configuration enregistrée restaurée.');
+    // Synchronise aussi la représentation temps réel du CoreS3
+    try {
+      const statusResp = await serial.getStatus();
+      if (statusResp?.ok) {
+        const normalizedProv = normalizeProvider(statusResp.data?.provider);
+        state.deviceStatus = {
+          ...statusResp.data,
+          ...(normalizedProv ? { provider: normalizedProv } : {}),
+        };
+      }
+    } catch {
+      // Le prochain événement status_changed complétera l'état
+    }
+    showAlert('success', 'Derniers réglages enregistrés restaurés.');
     renderAll();
   } catch (err) {
+    state.syncUncertain = true;
     showAlert('error', err.message, 7000);
+    renderChrome(state);
+  } finally {
+    state.configBusy = false;
+    renderChrome(state);
   }
 }
 
 async function handleTestVoice(overrideVoice = null) {
+  await voicePreview.listen({
+    text: state.testPhrase,
+    overrideVoice,
+  });
+}
+
+async function handleStopImmediate() {
+  voicePreview.cancel('Lecture interrompue.');
   try {
-    if (overrideVoice && overrideVoice !== state.appliedConfig?.voice) {
-      state.draftConfig.voice = overrideVoice;
-      await handleApplyConfig({ voice: overrideVoice });
-    }
-    const resp = await serial.testVoice(state.testPhrase);
-    if (!resp.ok) {
-      showAlert('error', resp.message || 'Impossible de lancer le test vocal.', 7000);
-      return;
-    }
-    showAlert('info', 'Synthèse vocale demandée au CoreS3…');
+    await serial.stop();
+    showAlert('warning', 'Interruption transmise au CoreS3.');
   } catch (err) {
-    showAlert('error', err.message, 7000);
+    showAlert('error', err.message);
+  }
+}
+
+async function handleContextualMainButton() {
+  const spec = getContextualButtonSpec({
+    connected: state.connectionState === 'connected',
+    deviceStatus: state.deviceStatus,
+    voicePreviewPhase: state.voicePreviewPhase,
+  });
+  if (!spec.enabled || !spec.action) return;
+
+  try {
+    if (spec.action === 'start_capture') {
+      const r = await serial.startCapture();
+      if (!r.ok) showAlert('error', r.message || 'Impossible de démarrer la capture.');
+    } else if (spec.action === 'finish_capture') {
+      const r = await serial.finishCapture();
+      if (!r.ok) showAlert('error', r.message || 'Impossible de terminer la capture.');
+    } else if (spec.action === 'stop') {
+      await handleStopImmediate();
+    }
+  } catch (err) {
+    showAlert('error', err.message);
   }
 }
 
@@ -350,35 +478,12 @@ function bindEvents() {
 
   // Topbar
   document.getElementById('btn-connect').addEventListener('click', handleConnectToggle);
-  document.getElementById('btn-apply').addEventListener('click', () => handleApplyConfig());
+  document.getElementById('btn-try').addEventListener('click', () => handleApplyConfig());
   document.getElementById('btn-save').addEventListener('click', handleSaveConfig);
+  document.getElementById('btn-restore').addEventListener('click', handleRestoreConfig);
 
-  // Live panel buttons
-  document.getElementById('btn-live-test').addEventListener('click', () => handleTestVoice());
-  document.getElementById('btn-live-talk').addEventListener('click', async () => {
-    try {
-      const r = await serial.startCapture();
-      if (!r.ok) showAlert('error', r.message || 'Impossible de démarrer la capture.');
-    } catch (err) {
-      showAlert('error', err.message);
-    }
-  });
-  document.getElementById('btn-live-finish').addEventListener('click', async () => {
-    try {
-      const r = await serial.finishCapture();
-      if (!r.ok) showAlert('error', r.message || 'Impossible de terminer la capture.');
-    } catch (err) {
-      showAlert('error', err.message);
-    }
-  });
-  document.getElementById('btn-live-stop').addEventListener('click', async () => {
-    try {
-      await serial.stop();
-      showAlert('warning', 'Commande STOP transmise au CoreS3.');
-    } catch (err) {
-      showAlert('error', err.message);
-    }
-  });
+  // Live CoreS3 single contextual button
+  document.getElementById('cs3-main-btn').addEventListener('click', handleContextualMainButton);
   document.getElementById('btn-clear-mini-log').addEventListener('click', () => {
     state.diagnosticsManager.clearLogs();
     renderAll();
@@ -468,15 +573,6 @@ function bindEvents() {
           showAlert('error', err.message);
         }
         break;
-      case 'apply-config':
-        await handleApplyConfig();
-        break;
-      case 'save-config':
-        await handleSaveConfig();
-        break;
-      case 'restore-config':
-        await handleRestoreConfig();
-        break;
       case 'select-provider': {
         const nextProvider = normalizeProvider(btn.dataset.provider);
         if (!nextProvider) {
@@ -523,46 +619,17 @@ function bindEvents() {
       case 'reset-mic-defaults':
         state.draftConfig.mic = { ...RECOMMENDED_MIC_CONFIG };
         renderAll();
-        showAlert('info', 'Valeurs microphone recommandées par VoiceKit chargées (cliquez sur Appliquer).');
-        break;
-      case 'restore-prompt':
-        if (state.appliedConfig) {
-          state.draftConfig.systemPrompt = state.appliedConfig.systemPrompt;
-          state.draftConfig.assistantName = state.appliedConfig.assistantName;
-          state.draftConfig.role = state.appliedConfig.role;
-          renderAll();
-        }
-        break;
-      case 'start-capture':
-        try {
-          const r = await serial.startCapture();
-          if (!r.ok) showAlert('error', r.message || 'Échec démarrage capture.');
-        } catch (err) {
-          showAlert('error', err.message);
-        }
-        break;
-      case 'finish-capture':
-        try {
-          const r = await serial.finishCapture();
-          if (!r.ok) showAlert('error', r.message || 'Échec fin capture.');
-        } catch (err) {
-          showAlert('error', err.message);
-        }
+        showAlert('info', 'Valeurs microphone recommandées chargées. Cliquez sur Essayer ou Enregistrer.');
         break;
       case 'stop':
-        try {
-          await serial.stop();
-          showAlert('warning', 'STOP transmis.');
-        } catch (err) {
-          showAlert('error', err.message);
-        }
+        await handleStopImmediate();
         break;
       case 'load-profile': {
         const idx = Number(btn.dataset.profileIndex);
         const item = state.profilesManager.getAllProfiles()[idx];
         if (item) {
           state.draftConfig = cloneConfig(item.config);
-          showAlert('info', `Profil « ${item.config.profileName} » chargé. Cliquez sur Appliquer ou Enregistrer.`);
+          showAlert('info', `Profil « ${item.config.profileName} » chargé. Cliquez sur Essayer ou Enregistrer.`);
           renderAll();
         }
         break;

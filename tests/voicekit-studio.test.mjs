@@ -7,10 +7,14 @@ import { createRequire } from 'node:module';
 
 import {
   CONFIG_SCHEMA_VERSION,
+  CONFIG_STATUS_META,
   MAX_SYSTEM_PROMPT_LENGTH,
   cloneConfig,
+  computeConfigActionStates,
   computeSyncStatus,
   createDefaultConfig,
+  extractVoicePatch,
+  getContextualButtonSpec,
   getDefaultVoiceForProvider,
   hasSecretFields,
   isVoiceCompatible,
@@ -24,6 +28,7 @@ import {
 import { createProfilesManager } from '../public/js/profiles.js';
 import { createSerialClient } from '../public/js/serialClient.js';
 import { createDiagnosticsManager } from '../public/js/diagnostics.js';
+import { createVoicePreviewController } from '../public/js/voicePreview.js';
 
 const require = createRequire(import.meta.url);
 const { createServer } = require('../server.js');
@@ -121,26 +126,79 @@ test('Import/Export de profils : rejet des secrets et nettoyage strict', () => {
   assert.equal(validateConfig(imported).valid, true);
 });
 
-test('États de synchronisation : unsynced, modified, applied, saved', () => {
+test('États de synchronisation et activation des boutons globaux (Essayer / Enregistrer / Restaurer)', () => {
   const base = createDefaultConfig();
   const modified = { ...cloneConfig(base), volume: 75 };
 
+  // 1. Hors connexion (gris) : les 3 boutons sont désactivés
   assert.equal(
     computeSyncStatus({ connected: false, draftConfig: base, appliedConfig: null, savedConfig: null }),
-    'unsynced'
+    'offline'
   );
+  assert.equal(CONFIG_STATUS_META.offline.label, 'Hors connexion');
+  assert.deepEqual(
+    computeConfigActionStates({ connected: false, draftConfig: modified, appliedConfig: base, savedConfig: base }),
+    { canTry: false, canSave: false, canRestore: false, hasUnsavedChanges: false }
+  );
+
+  // 2. Modifications en attente (orange) : Essayer, Enregistrer et Restaurer actifs
   assert.equal(
     computeSyncStatus({ connected: true, draftConfig: modified, appliedConfig: base, savedConfig: base }),
-    'modified'
+    'pending_changes'
   );
+  assert.equal(CONFIG_STATUS_META.pending_changes.label, 'Modifications en attente');
+  assert.deepEqual(
+    computeConfigActionStates({ connected: true, draftConfig: modified, appliedConfig: base, savedConfig: base }),
+    { canTry: true, canSave: true, canRestore: true, hasUnsavedChanges: true }
+  );
+
+  // 3. Essai en cours (bleu) : Essayer désactivé, Enregistrer et Restaurer actifs
   assert.equal(
     computeSyncStatus({ connected: true, draftConfig: modified, appliedConfig: modified, savedConfig: base }),
-    'applied'
+    'trial_active'
   );
+  assert.equal(CONFIG_STATUS_META.trial_active.label, 'Essai en cours');
+  assert.deepEqual(
+    computeConfigActionStates({ connected: true, draftConfig: modified, appliedConfig: modified, savedConfig: base }),
+    { canTry: false, canSave: true, canRestore: true, hasUnsavedChanges: true }
+  );
+
+  // 4. Configuration enregistrée (vert) : les 3 boutons sont désactivés
   assert.equal(
     computeSyncStatus({ connected: true, draftConfig: base, appliedConfig: base, savedConfig: base }),
     'saved'
   );
+  assert.equal(CONFIG_STATUS_META.saved.label, 'Configuration enregistrée');
+  assert.deepEqual(
+    computeConfigActionStates({ connected: true, draftConfig: base, appliedConfig: base, savedConfig: base }),
+    { canTry: false, canSave: false, canRestore: false, hasUnsavedChanges: false }
+  );
+
+  // 5. Synchronisation nécessaire (rouge)
+  assert.equal(
+    computeSyncStatus({
+      connected: true,
+      draftConfig: base,
+      appliedConfig: base,
+      savedConfig: base,
+      syncUncertain: true,
+    }),
+    'sync_needed'
+  );
+  assert.equal(CONFIG_STATUS_META.sync_needed.label, 'Synchronisation nécessaire');
+
+  // 6. Redémarrage nécessaire (orange) : préservé même après enregistrement
+  assert.equal(
+    computeSyncStatus({
+      connected: true,
+      draftConfig: base,
+      appliedConfig: base,
+      savedConfig: base,
+      promptRequiresReboot: true,
+    }),
+    'reboot_required'
+  );
+  assert.equal(CONFIG_STATUS_META.reboot_required.label, 'Redémarrage nécessaire');
 });
 
 test('NDJSON fragmenté, messages multiples, logs VoiceKit séparés et événements asynchrones', async () => {
@@ -511,4 +569,237 @@ test('Modification du volume après application du profil (onProfileApplied) et 
   assert.ok(fwLogs.some((l) => l.startsWith('[CONFIG]')));
   assert.ok(fwLogs.some((l) => l.startsWith('[TTS] Resultat : OK')));
   await client.disconnect();
+});
+
+// =============================================================================
+// Tests v0.1.0.2 — Simplification de l'ergonomie
+// =============================================================================
+
+test('Correspondance stricte état <-> bouton contextuel et maintien de STOP pendant la lecture', () => {
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'READY' } }),
+    { label: 'PARLER', tone: 'green', enabled: true, action: 'start_capture' }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'LISTENING' } }),
+    { label: 'TERMINER', tone: 'blue', enabled: true, action: 'finish_capture' }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'PROCESSING' } }),
+    { label: 'ANNULER', tone: 'orange', enabled: true, action: 'stop' }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'SPEAKING' } }),
+    { label: 'STOP', tone: 'red', enabled: true, action: 'stop' }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'AI_CONNECTING' } }),
+    { label: 'CONNEXION...', tone: 'disabled', enabled: false, action: null }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'OFFLINE' } }),
+    { label: 'INDISPONIBLE', tone: 'disabled', enabled: false, action: null }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'ERROR', canRecoverError: false } }),
+    { label: 'INDISPONIBLE', tone: 'disabled', enabled: false, action: null }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({ connected: true, deviceStatus: { state: 'ERROR', canRecoverError: true } }),
+    { label: 'RÉESSAYER', tone: 'orange', enabled: true, action: 'stop' }
+  );
+
+  // Maintien de STOP disponible pendant la synthèse vocale asynchrone même avant transition d'état
+  assert.deepEqual(
+    getContextualButtonSpec({
+      connected: true,
+      deviceStatus: { state: 'READY', audioPlaying: false },
+      voicePreviewPhase: 'speaking',
+    }),
+    { label: 'STOP', tone: 'red', enabled: true, action: 'stop' }
+  );
+  assert.deepEqual(
+    getContextualButtonSpec({
+      connected: true,
+      deviceStatus: { state: 'READY', audioPlaying: false },
+      voicePreviewPhase: 'preparing',
+    }),
+    { label: 'ANNULER', tone: 'orange', enabled: true, action: 'stop' }
+  );
+});
+
+test('Absence de deuxième bouton STOP et absence de boutons Appliquer redondants dans le firmware et le Web', () => {
+  const displayUiCpp = fs.readFileSync(path.resolve('firmware/src/DisplayUI.cpp'), 'utf8');
+  assert.equal(displayUiCpp.includes('kStopBtnX'), false, 'Ancienne zone tactile STOP secondaire supprimée');
+  assert.equal(displayUiCpp.includes('RESTITUTION_EN_COURS'), false, 'Aucun identifiant interne sur écran');
+  assert.match(displayUiCpp, /kMainBtnW\s*=\s*296/);
+  assert.match(displayUiCpp, /kMainBtnH\s*=\s*70/);
+
+  const indexHtml = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
+  assert.equal(indexHtml.includes('cs3-mock-stop'), false, 'Pas de deuxième bouton STOP dans la preview CoreS3');
+  assert.equal(indexHtml.includes('btn-live-talk'), false, 'Pas de commandes redondantes sous la preview CoreS3');
+  assert.equal(indexHtml.includes('btn-live-stop'), false, 'Pas de bouton STOP redondant sous la preview CoreS3');
+  assert.match(indexHtml, /id="btn-try"/);
+  assert.match(indexHtml, /id="btn-save"/);
+  assert.match(indexHtml, /id="btn-restore"/);
+  assert.match(indexHtml, /id="cs3-main-btn"/);
+
+  const uiJs = fs.readFileSync(path.resolve('public/js/ui.js'), 'utf8');
+  assert.equal(uiJs.includes('data-action="apply-config"'), false, 'Aucun bouton Appliquer redondant dans les pages');
+  assert.equal(uiJs.includes('data-action="save-config"'), false, 'Aucun bouton Enregistrer redondant dans les pages');
+  assert.equal(uiJs.includes('data-action="restore-config"'), false, 'Aucun bouton Restaurer redondant dans les pages');
+  assert.equal(uiJs.includes('Appliquer les paramètres vocaux'), false);
+  assert.equal(uiJs.includes('Appliquer le fournisseur sur le CoreS3'), false);
+  assert.equal(uiJs.includes('Appliquer les réglages audio'), false);
+  assert.equal(uiJs.includes('Enregistrer durablement'), false);
+  assert.equal(uiJs.includes('Enregistrer le profil actif sur le CoreS3'), false);
+});
+
+test('Essayer sans écriture permanente, Enregistrer directement sans Essayer, et Restaurer', async () => {
+  const savedOnDevice = createDefaultConfig();
+  let activeOnDevice = cloneConfig(savedOnDevice);
+  let persistedOnDevice = cloneConfig(savedOnDevice);
+  let nvsWrites = 0;
+
+  const calls = [];
+  const fakeSerial = {
+    async applyConfig(patch) {
+      calls.push({ cmd: 'apply_config', patch: cloneConfig(patch) });
+      activeOnDevice = stripSecretsAndUnknownFields({ ...activeOnDevice, ...patch });
+      return { ok: true, data: { accepted: true, async: false, active: cloneConfig(activeOnDevice) } };
+    },
+    async saveConfig(cfg) {
+      calls.push({ cmd: 'save_config', cfg: cloneConfig(cfg) });
+      activeOnDevice = stripSecretsAndUnknownFields(cfg);
+      persistedOnDevice = cloneConfig(activeOnDevice);
+      nvsWrites += 1;
+      return { ok: true, data: { persisted: true, bytes: 420, saved: cloneConfig(persistedOnDevice) } };
+    },
+    async restoreConfig() {
+      calls.push({ cmd: 'restore_config' });
+      activeOnDevice = cloneConfig(persistedOnDevice);
+      return { ok: true, data: { restored: true, active: cloneConfig(activeOnDevice) } };
+    },
+  };
+
+  // 1. Essayer : aucune écriture permanente
+  const draft1 = { ...cloneConfig(savedOnDevice), volume: 82 };
+  const tryResp = await fakeSerial.applyConfig(draft1);
+  assert.equal(tryResp.ok, true);
+  assert.equal(nvsWrites, 0);
+  assert.equal(activeOnDevice.volume, 82);
+  assert.equal(persistedOnDevice.volume, 65);
+
+  // 2. Restaurer : retour aux derniers réglages enregistrés
+  const restoreResp = await fakeSerial.restoreConfig();
+  assert.equal(restoreResp.ok, true);
+  assert.equal(restoreResp.data.active.volume, 65);
+  assert.equal(nvsWrites, 0);
+
+  // 3. Enregistrer directement sans Essayer préalable
+  const draft2 = { ...cloneConfig(savedOnDevice), assistantName: 'Archimède', voice: 'Puck' };
+  const saveResp = await fakeSerial.saveConfig(draft2);
+  assert.equal(saveResp.ok, true);
+  assert.equal(nvsWrites, 1);
+  assert.equal(saveResp.data.saved.assistantName, 'Archimède');
+  assert.equal(saveResp.data.saved.voice, 'Puck');
+  assert.equal(calls.filter((c) => c.cmd === 'apply_config').length, 1);
+});
+
+test('Écouter une voix : attente réelle de la session, préservation des autres onglets et arrêt sur échec', async () => {
+  const base = createDefaultConfig();
+  const state = {
+    connectionState: 'connected',
+    testPhrase: 'Bonjour CoreS3',
+    deviceStatus: { state: 'READY', audioPlaying: false },
+    appliedConfig: cloneConfig(base),
+    draftConfig: {
+      ...cloneConfig(base),
+      voice: 'Puck',
+      assistantName: 'NomEnAttente',
+      systemPrompt: 'Prompt non encore appliqué',
+    },
+  };
+
+  // extractVoicePatch ne doit jamais inclure assistantName ni systemPrompt
+  const patch = extractVoicePatch(state.draftConfig, state.appliedConfig);
+  assert.deepEqual(patch, { voice: 'Puck' });
+
+  const calls = [];
+  const phases = [];
+  const serial = {
+    async applyConfig(p) {
+      calls.push({ cmd: 'apply_config', p: cloneConfig(p) });
+      state.deviceStatus.state = 'AI_CONNECTING';
+      const active = { ...cloneConfig(state.appliedConfig), ...p };
+      return { ok: true, data: { accepted: true, async: true, active } };
+    },
+    async testVoice(text) {
+      calls.push({ cmd: 'test_voice', text });
+      return { ok: true, data: { accepted: true, async: true } };
+    },
+  };
+
+  const preview = createVoicePreviewController({
+    serial,
+    getState: () => state,
+    onAppliedConfig: (cfg) => {
+      state.appliedConfig = cfg;
+    },
+    onPhaseChange: (ph) => phases.push(ph),
+    readyTimeoutMs: 2000,
+  });
+
+  // 1. Déclenchement : doit appliquer uniquement { voice: 'Puck' } et attendre la session prête
+  const listenPromise = preview.listen({ text: state.testPhrase });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls.length, 1, 'test_voice ne doit pas être appelé avant la disponibilité de la session');
+  assert.deepEqual(calls[0], { cmd: 'apply_config', p: { voice: 'Puck' } });
+  assert.equal(preview.getPhase(), 'preparing');
+
+  // Événements réels du firmware : config_applied puis session_changed ready=true
+  preview.notifyEvent('config_applied', { provider: 'gemini', voice: 'Puck', confirmed: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(calls.length, 1, 'toujours en attente de session ready');
+
+  state.deviceStatus.state = 'READY';
+  preview.notifyEvent('session_changed', { ready: true });
+  const res = await listenPromise;
+  assert.equal(res.ok, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { cmd: 'test_voice', text: 'Bonjour CoreS3' });
+  assert.equal(preview.getPhase(), 'speaking');
+
+  // Vérification que les modifications non liées à la voix sont préservées dans draftConfig
+  assert.equal(state.draftConfig.assistantName, 'NomEnAttente');
+  assert.equal(state.draftConfig.systemPrompt, 'Prompt non encore appliqué');
+  assert.equal(state.appliedConfig.assistantName, 'Oscar');
+
+  // Fin de lecture -> retour à idle
+  preview.notifyEvent('audio_finished', { ok: true });
+  assert.equal(preview.getPhase(), 'idle');
+  assert.deepEqual(phases, ['preparing', 'speaking', 'idle']);
+
+  // 2. Absence de synthèse après échec d'application
+  const failCalls = [];
+  const failingSerial = {
+    async applyConfig() {
+      failCalls.push('apply_config');
+      return { ok: false, error: 'VOICE_ERROR', message: 'Échec application profil' };
+    },
+    async testVoice() {
+      failCalls.push('test_voice');
+      return { ok: true };
+    },
+  };
+  state.draftConfig.voice = 'Fenrir';
+  const failPreview = createVoicePreviewController({
+    serial: failingSerial,
+    getState: () => state,
+    readyTimeoutMs: 500,
+  });
+  const failRes = await failPreview.listen({ text: 'Test' });
+  assert.equal(failRes.ok, false);
+  assert.deepEqual(failCalls, ['apply_config'], 'test_voice ne doit jamais être appelé après échec');
+  assert.equal(failPreview.getPhase(), 'idle');
 });

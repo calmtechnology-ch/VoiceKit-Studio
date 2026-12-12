@@ -177,23 +177,23 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   interaction_.onStateChanged([this](VoiceInteractionState oldState, VoiceInteractionState newState) {
     (void)oldState;
     if (newState == VoiceInteractionState::LISTENING) {
-      lastInfoLine_ = "Parlez maintenant...";
+      lastInfoLine_ = "Parlez puis touchez TERMINER";
       emitEvent("capture_started", [](JsonObject d) { d["mode"] = "ptt"; });
     } else if (newState == VoiceInteractionState::PROCESSING) {
-      lastInfoLine_ = "Traitement en cours...";
+      lastInfoLine_ = "Preparation de la reponse...";
       emitEvent("capture_finished", [](JsonObject d) {
         d["accepted"] = true;
         d["reason"] = "OK";
       });
     } else if (newState == VoiceInteractionState::READY) {
-      lastInfoLine_ = "Pret a ecouter";
+      lastInfoLine_ = "Touchez PARLER pour dialoguer";
     }
     emitStatusChanged();
   });
 
   interaction_.onSilenceDetected([this](const char* reason) {
     String r = reason ? String(reason) : String("SILENCE");
-    lastInfoLine_ = "Silence rejete (" + r + ")";
+    lastInfoLine_ = "Aucune parole detectee";
     emitEvent("capture_finished", [r](JsonObject d) {
       d["accepted"] = false;
       d["reason"] = r;
@@ -203,7 +203,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
 
   interaction_.onCaptureValidated([this](const VoiceCaptureMetrics& m) {
     if (m.isValid) {
-      lastInfoLine_ = "Parole validee (" + String(m.cumulativeSpeechMs) + " ms)";
+      lastInfoLine_ = "Traitement en cours...";
     }
   });
 
@@ -246,7 +246,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
     reconnectPending_ = false;
     hasRollbackConfig_ = false;
     lastError_ = "";
-    lastInfoLine_ = "Session IA connectee";
+    lastInfoLine_ = "Touchez PARLER pour dialoguer";
     interaction_.notifyReady();
     logDiagnosticState("onReady");
     emitEvent("session_changed", [this](JsonObject d) {
@@ -278,7 +278,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   });
 
   voice_.onSpeechStarted([this]() {
-    lastInfoLine_ = "Reponse vocale en cours...";
+    lastInfoLine_ = "Reponse vocale en cours";
     interaction_.notifySpeechStarted();
     int32_t lat = voice_.getLatencyMetrics().getResponseLatencyMs();
     if (lat >= 0 && events_.onLatencyRecorded) {
@@ -291,7 +291,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   });
 
   voice_.onSpeechFinished([this]() {
-    lastInfoLine_ = "Pret a ecouter";
+    lastInfoLine_ = "Touchez PARLER pour dialoguer";
     interaction_.notifySpeechFinished();
     emitEvent("audio_finished", [](JsonObject d) {
       d["ok"] = true;
@@ -319,7 +319,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
     notifyConfigSynced();
     logDiagnosticState("onProfileApplied");
 
-    lastInfoLine_ = "Profil vocal applique (" + currentConfig_.voice + ")";
+    lastInfoLine_ = "Voix " + currentConfig_.voice + " prete";
     emitEvent("config_applied", [this](JsonObject d) {
       d["provider"] = currentConfig_.provider;
       d["voice"] = currentConfig_.voice;
@@ -354,11 +354,11 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   });
 
   if (!wifiConfigured_) {
-    lastInfoLine_ = "Wi-Fi non configure (secrets.h)";
+    lastInfoLine_ = "Wi-Fi non configure";
   } else if (!hasKeyForProvider(currentConfig_.provider)) {
-    lastInfoLine_ = "Cle API manquante pour " + currentConfig_.provider;
+    lastInfoLine_ = "Cle API manquante";
   } else {
-    lastInfoLine_ = "Connexion Wi-Fi et IA...";
+    lastInfoLine_ = "Connexion en cours...";
   }
 
   initialized_ = voice_.begin(vcfg);
@@ -601,7 +601,7 @@ bool VoiceController::testVoice(const String& text,
     Serial.printf("[TTS] Resultat : ECHEC (%s)\n", outErrorMessage.c_str());
     return false;
   }
-  lastInfoLine_ = "Test vocal en cours...";
+  lastInfoLine_ = "Lecture en cours...";
   Serial.println("[TTS] Resultat : OK");
   emitStatusChanged();
   return true;
@@ -662,7 +662,7 @@ void VoiceController::triggerStop() {
   reconnectPending_ = false;
   interaction_.triggerStop();
   voice_.stop();
-  lastInfoLine_ = "Arret demande (STOP)";
+  lastInfoLine_ = "Lecture interrompue";
   emitStatusChanged();
 }
 
@@ -755,8 +755,8 @@ DisplayViewModel VoiceController::buildDisplayViewModel(const StudioConfig& cfg)
   vm.muted = cfg.muted;
   vm.wifiConnected = isWifiConnected();
   vm.wifiRssi = getWifiRssi();
-  vm.sessionLabel = voice_.isReady() ? "Connectee" : getSessionStateString();
   vm.infoLine = lastInfoLine_;
+  vm.canRecoverError = initialized_ && wifiConfigured_ && isWifiConnected() && hasKeyForProvider(vm.provider);
   vm.state = getDisplayState();
   return vm;
 }
@@ -832,6 +832,7 @@ void VoiceController::writeStatusJson(JsonObject obj, const StudioConfig& cfg) c
   obj["micClipping"] = isMicClipping();
   obj["infoLine"] = lastInfoLine_;
   obj["lastError"] = lastError_;
+  obj["canRecoverError"] = initialized_ && wifiConfigured_ && isWifiConnected() && hasKeyForProvider(effectiveProv.isEmpty() ? ProfileManager::normalizeProviderOrEmpty(cfg.provider) : effectiveProv);
 }
 
 void VoiceController::writeVoicesJson(JsonObject obj, const String& providerFilter) const {
