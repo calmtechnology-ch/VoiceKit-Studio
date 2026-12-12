@@ -200,7 +200,7 @@ void SerialProtocol::processLine(const String& line) {
       return;
     }
 
-    configManager_->setActiveConfig(nextCfg);
+    configManager_->setActiveConfig(voiceController_->getActiveConfig());
     sendOk(id, "apply_config", [this, asyncReconnect, promptNeedsReboot](JsonObject d) {
       d["accepted"] = true;
       d["async"] = asyncReconnect;
@@ -247,7 +247,7 @@ void SerialProtocol::processLine(const String& line) {
         sendError(id, "save_config", errCode.c_str(), errMsg);
         return;
       }
-      configManager_->setActiveConfig(nextCfg);
+      configManager_->setActiveConfig(voiceController_->getActiveConfig());
     }
 
     size_t writtenBytes = 0;
@@ -304,9 +304,14 @@ void SerialProtocol::processLine(const String& line) {
   if (strcmp(cmd, "get_voices") == 0) {
     String providerFilter = "";
     if (req["data"].is<JsonObjectConst>() && req["data"]["provider"].is<const char*>()) {
-      providerFilter = req["data"]["provider"].as<const char*>();
-      providerFilter.trim();
-      providerFilter.toLowerCase();
+      String rawFilter = req["data"]["provider"].as<const char*>();
+      rawFilter.trim();
+      if (!rawFilter.isEmpty()) {
+        if (!ProfileManager::normalizeProvider(rawFilter, providerFilter)) {
+          sendError(id, "get_voices", "INVALID_PROVIDER", "Fournisseur non supporte (gemini ou openai requis).");
+          return;
+        }
+      }
     }
     sendOk(id, "get_voices", [this, providerFilter](JsonObject d) {
       voiceController_->writeVoicesJson(d, providerFilter);

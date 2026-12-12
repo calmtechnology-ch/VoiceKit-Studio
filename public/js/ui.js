@@ -8,6 +8,7 @@ import {
   SUPPORTED_LANGUAGES,
   buildEffectivePromptPreview,
   computeSyncStatus,
+  normalizeProvider,
 } from './configuration.js';
 
 export const TAB_META = {
@@ -78,8 +79,9 @@ function genderLabel(g) {
 }
 
 function providerLabel(p) {
-  if (p === 'openai') return 'OpenAI Realtime';
-  if (p === 'gemini') return 'Google Gemini Live';
+  const canonical = normalizeProvider(p);
+  if (canonical === 'openai') return 'OpenAI Realtime';
+  if (canonical === 'gemini') return 'Google Gemini Live';
   return p || '—';
 }
 
@@ -186,7 +188,7 @@ export function renderChrome(state) {
 
   document.getElementById('cs3-name').textContent = connected && status ? status.assistantName : '—';
   document.getElementById('cs3-provider').textContent =
-    connected && status ? (status.provider === 'openai' ? 'OpenAI' : 'Gemini') : '—';
+    connected && status ? (normalizeProvider(status.provider) === 'openai' ? 'OpenAI' : 'Gemini') : '—';
   const wifiDot = document.getElementById('cs3-wifi-dot');
   wifiDot.className = `cs3-wifi-dot ${connected && status ? (status.wifiConnected ? 'online' : 'offline') : ''}`;
 

@@ -10,6 +10,16 @@ class ProfileManager {
  public:
   static StudioConfig makeDefaultConfig();
 
+  // Fonctions centralisées de normalisation (représentation canonique unique)
+  static bool normalizeProvider(const String& raw, String& outCanonical);
+  static String normalizeProviderOrEmpty(const String& raw);
+  static bool normalizeLanguage(const String& raw, String& outCanonical);
+  static bool normalizeStyle(const String& raw, String& outCanonical);
+  static bool normalizeTone(const String& raw, String& outCanonical);
+  static bool normalizeResponseLength(const String& raw, String& outCanonical);
+  static bool normalizeInteraction(const String& raw, String& outCanonical);
+  static bool normalizeConfig(StudioConfig& cfg, String& outErrorCode, String& outErrorMessage);
+
   static bool isValidProvider(const String& provider);
   static bool isValidLanguage(const String& language);
   static bool isValidStyle(const String& style);

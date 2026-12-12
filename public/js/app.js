@@ -9,6 +9,7 @@ import {
   createDefaultConfig,
   getDefaultVoiceForProvider,
   isVoiceCompatible,
+  normalizeProvider,
   stripSecretsAndUnknownFields,
   validateConfig,
 } from './configuration.js';
@@ -77,13 +78,19 @@ const serial = createSerialClient({
   },
   onEvent: (ev, data) => {
     switch (ev) {
-      case 'status_changed':
-        state.deviceStatus = { ...(state.deviceStatus || {}), ...data };
+      case 'status_changed': {
+        const normalizedProv = normalizeProvider(data.provider);
+        state.deviceStatus = {
+          ...(state.deviceStatus || {}),
+          ...data,
+          ...(normalizedProv ? { provider: normalizedProv } : {}),
+        };
         renderChrome(state);
         if (state.activeTab === 'audio' || state.activeTab === 'interaction' || state.activeTab === 'ai') {
           renderActiveTab(state);
         }
         break;
+      }
       case 'wifi_changed':
         state.deviceStatus = {
           ...(state.deviceStatus || {}),
@@ -97,21 +104,38 @@ const serial = createSerialClient({
         );
         renderAll();
         break;
-      case 'session_changed':
+      case 'session_changed': {
+        const normalizedProv = normalizeProvider(data.provider);
         state.deviceStatus = {
           ...(state.deviceStatus || {}),
-          provider: data.provider || state.deviceStatus?.provider,
+          provider: normalizedProv || state.deviceStatus?.provider,
           model: data.model || state.deviceStatus?.model,
           sessionState: data.sessionState || state.deviceStatus?.sessionState,
         };
-        state.diagnosticsManager.addLog('info', 'Session', `${data.provider || ''} : ${data.sessionState || ''}`);
+        state.diagnosticsManager.addLog(
+          'info',
+          'Session',
+          `${normalizedProv || data.provider || ''} : ${data.sessionState || ''}`
+        );
         renderAll();
         break;
-      case 'config_applied':
-        state.diagnosticsManager.addLog('info', 'Config', `Profil appliqué (${data.provider} / ${data.voice}).`);
+      }
+      case 'config_applied': {
+        const normalizedProv = normalizeProvider(data.provider);
+        if (state.appliedConfig) {
+          if (normalizedProv) state.appliedConfig.provider = normalizedProv;
+          if (data.voice) state.appliedConfig.voice = data.voice;
+          if (data.language) state.appliedConfig.language = data.language;
+        }
+        state.diagnosticsManager.addLog(
+          'info',
+          'Config',
+          `Profil appliqué (${normalizedProv || data.provider} / ${data.voice}).`
+        );
         showAlert('success', `Configuration appliquée sur le CoreS3 (${data.voice}).`);
         renderAll();
         break;
+      }
       case 'config_saved':
         state.diagnosticsManager.addLog('info', 'NVS', `Profil « ${data.profileName} » enregistré (${data.bytes} o).`);
         showAlert('success', `Configuration enregistrée sur le CoreS3 (${data.bytes} octets).`);
@@ -150,10 +174,18 @@ const serial = createSerialClient({
     }
   },
   onFirmwareLog: (line) => {
-    if (line.includes('ERREUR') || line.includes('ERROR')) {
+    if (line.includes('ERREUR') || line.includes('ERROR') || line.includes('ECHEC')) {
       state.diagnosticsManager.addLog('error', 'FW', line);
     } else if (line.includes('WARN') || line.includes('Refuse')) {
       state.diagnosticsManager.addLog('warn', 'FW', line);
+    } else if (
+      line.startsWith('[CONFIG]') ||
+      line.startsWith('[VOICE]') ||
+      line.startsWith('[KEYS]') ||
+      line.startsWith('[SESSION]') ||
+      line.startsWith('[TTS]')
+    ) {
+      state.diagnosticsManager.addLog('info', 'FW', line);
     }
   },
 });
@@ -168,7 +200,13 @@ async function syncFromDevice() {
   ]);
 
   if (capsResp?.ok) state.capabilities = capsResp.data;
-  if (statusResp?.ok) state.deviceStatus = statusResp.data;
+  if (statusResp?.ok) {
+    const normalizedProv = normalizeProvider(statusResp.data?.provider);
+    state.deviceStatus = {
+      ...statusResp.data,
+      ...(normalizedProv ? { provider: normalizedProv } : {}),
+    };
+  }
   if (voicesResp?.ok && voicesResp.data?.voices) {
     state.voiceCatalog = voicesResp.data.voices;
   }
@@ -440,7 +478,11 @@ function bindEvents() {
         await handleRestoreConfig();
         break;
       case 'select-provider': {
-        const nextProvider = btn.dataset.provider;
+        const nextProvider = normalizeProvider(btn.dataset.provider);
+        if (!nextProvider) {
+          showAlert('error', 'Fournisseur inconnu.');
+          break;
+        }
         state.draftConfig.provider = nextProvider;
         if (!isVoiceCompatible(nextProvider, state.draftConfig.voice, state.voiceCatalog)) {
           state.draftConfig.voice = getDefaultVoiceForProvider(nextProvider);

@@ -31,13 +31,158 @@ StudioConfig ProfileManager::makeDefaultConfig() {
   return StudioConfig{};
 }
 
+bool ProfileManager::normalizeProvider(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.toLowerCase();
+  if (s == "gemini") {
+    outCanonical = "gemini";
+    return true;
+  }
+  if (s == "openai") {
+    outCanonical = "openai";
+    return true;
+  }
+  outCanonical = "";
+  return false;
+}
+
+String ProfileManager::normalizeProviderOrEmpty(const String& raw) {
+  String canonical;
+  if (normalizeProvider(raw, canonical)) {
+    return canonical;
+  }
+  return "";
+}
+
+bool ProfileManager::normalizeLanguage(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.replace('_', '-');
+  for (const char* lang : kSupportedLanguages) {
+    if (s.equalsIgnoreCase(lang)) {
+      outCanonical = lang;
+      return true;
+    }
+  }
+  outCanonical = "";
+  return false;
+}
+
+bool ProfileManager::normalizeStyle(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.toLowerCase();
+  if (s == "natural" || s == "professional" || s == "expressive" || s == "narrative") {
+    outCanonical = s;
+    return true;
+  }
+  outCanonical = "";
+  return false;
+}
+
+bool ProfileManager::normalizeTone(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.toLowerCase();
+  if (s == "friendly") {
+    s = "warm";
+  }
+  if (s == "neutral" || s == "calm" || s == "warm" || s == "cheerful" || s == "serious") {
+    outCanonical = s;
+    return true;
+  }
+  outCanonical = "";
+  return false;
+}
+
+bool ProfileManager::normalizeResponseLength(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.toLowerCase();
+  if (s == "short" || s == "medium" || s == "detailed") {
+    outCanonical = s;
+    return true;
+  }
+  outCanonical = "";
+  return false;
+}
+
+bool ProfileManager::normalizeInteraction(const String& raw, String& outCanonical) {
+  String s = raw;
+  s.trim();
+  s.toLowerCase();
+  if (s == "ptt") {
+    outCanonical = s;
+    return true;
+  }
+  outCanonical = "";
+  return false;
+}
+
+bool ProfileManager::normalizeConfig(StudioConfig& cfg,
+                                     String& outErrorCode,
+                                     String& outErrorMessage) {
+  String canonical;
+  if (!normalizeProvider(cfg.provider, canonical)) {
+    outErrorCode = "INVALID_PROVIDER";
+    outErrorMessage = "Fournisseur non supporte (gemini ou openai requis).";
+    return false;
+  }
+  cfg.provider = canonical;
+
+  if (!normalizeLanguage(cfg.language, canonical)) {
+    outErrorCode = "INVALID_LANGUAGE";
+    outErrorMessage = "Langue non supportee par VoiceKit.";
+    return false;
+  }
+  cfg.language = canonical;
+
+  if (!normalizeStyle(cfg.style, canonical)) {
+    outErrorCode = "INVALID_CONFIG";
+    outErrorMessage = "Style vocal invalide.";
+    return false;
+  }
+  cfg.style = canonical;
+
+  if (!normalizeTone(cfg.tone, canonical)) {
+    outErrorCode = "INVALID_CONFIG";
+    outErrorMessage = "Ton vocal invalide.";
+    return false;
+  }
+  cfg.tone = canonical;
+
+  if (!normalizeResponseLength(cfg.responseLength, canonical)) {
+    outErrorCode = "INVALID_CONFIG";
+    outErrorMessage = "Longueur de reponse invalide.";
+    return false;
+  }
+  cfg.responseLength = canonical;
+
+  if (!normalizeInteraction(cfg.interaction, canonical)) {
+    outErrorCode = "INVALID_CONFIG";
+    outErrorMessage = "Mode d'interaction non supporte dans la v0.1.0.1 (ptt uniquement).";
+    return false;
+  }
+  cfg.interaction = canonical;
+
+  cfg.profileName = trimCopy(cfg.profileName, kMaxShortFieldLength);
+  cfg.assistantName = trimCopy(cfg.assistantName, kMaxShortFieldLength);
+  cfg.role = trimCopy(cfg.role, kMaxRoleLength);
+  cfg.voice = trimCopy(cfg.voice, kMaxShortFieldLength);
+  cfg.accent = trimCopy(cfg.accent, kMaxAccentLength);
+  cfg.systemPrompt.trim();
+
+  return validate(cfg, outErrorCode, outErrorMessage);
+}
+
 bool ProfileManager::isValidProvider(const String& provider) {
   return provider == "gemini" || provider == "openai";
 }
 
 bool ProfileManager::isValidLanguage(const String& language) {
   for (const char* lang : kSupportedLanguages) {
-    if (language.equalsIgnoreCase(lang)) return true;
+    if (language == lang) return true;
   }
   return false;
 }
@@ -61,13 +206,17 @@ bool ProfileManager::isValidInteraction(const String& interaction) {
 }
 
 bool ProfileManager::isVoiceCompatibleWithProvider(const String& provider, const String& voice) {
-  if (provider == "gemini") {
+  String canonical;
+  if (!normalizeProvider(provider, canonical)) {
+    return false;
+  }
+  if (canonical == "gemini") {
     for (const char* v : kGeminiVoices) {
       if (voice == v) return true;
     }
     return false;
   }
-  if (provider == "openai") {
+  if (canonical == "openai") {
     for (const char* v : kOpenAiVoices) {
       if (voice == v) return true;
     }
@@ -77,7 +226,11 @@ bool ProfileManager::isVoiceCompatibleWithProvider(const String& provider, const
 }
 
 String ProfileManager::defaultVoiceForProvider(const String& provider) {
-  return (provider == "openai") ? "alloy" : "Kore";
+  String canonical;
+  if (!normalizeProvider(provider, canonical)) {
+    return "";
+  }
+  return (canonical == "openai") ? "alloy" : "Kore";
 }
 
 bool ProfileManager::validate(const StudioConfig& cfg,
@@ -208,23 +361,24 @@ bool ProfileManager::applyJsonPatch(JsonObjectConst obj,
 
   bool providerChanged = false;
   if (obj["provider"].is<const char*>()) {
-    String p = obj["provider"].as<const char*>();
-    p.trim();
-    p.toLowerCase();
-    providerChanged = (p != outConfig.provider);
-    outConfig.provider = p;
+    String canonicalProvider;
+    if (!normalizeProvider(obj["provider"].as<const char*>(), canonicalProvider)) {
+      outErrorCode = "INVALID_PROVIDER";
+      outErrorMessage = "Fournisseur non supporte (gemini ou openai requis).";
+      return false;
+    }
+    providerChanged = (canonicalProvider != outConfig.provider);
+    outConfig.provider = canonicalProvider;
   }
 
   if (obj["language"].is<const char*>()) {
-    String lang = obj["language"].as<const char*>();
-    lang.trim();
-    for (const char* supported : kSupportedLanguages) {
-      if (lang.equalsIgnoreCase(supported)) {
-        lang = supported;
-        break;
-      }
+    String canonicalLang;
+    if (!normalizeLanguage(obj["language"].as<const char*>(), canonicalLang)) {
+      outErrorCode = "INVALID_LANGUAGE";
+      outErrorMessage = "Langue non supportee par VoiceKit.";
+      return false;
     }
-    outConfig.language = lang;
+    outConfig.language = canonicalLang;
   }
 
   if (obj["voice"].is<const char*>()) {
@@ -234,27 +388,34 @@ bool ProfileManager::applyJsonPatch(JsonObjectConst obj,
   }
 
   if (obj["style"].is<const char*>()) {
-    String s = obj["style"].as<const char*>();
-    s.trim();
-    s.toLowerCase();
-    outConfig.style = s;
+    String canonicalStyle;
+    if (!normalizeStyle(obj["style"].as<const char*>(), canonicalStyle)) {
+      outErrorCode = "INVALID_CONFIG";
+      outErrorMessage = "Style vocal invalide.";
+      return false;
+    }
+    outConfig.style = canonicalStyle;
   }
   if (obj["tone"].is<const char*>()) {
-    String t = obj["tone"].as<const char*>();
-    t.trim();
-    t.toLowerCase();
-    // Compatibilité douce avec "friendly" -> "warm"
-    if (t == "friendly") t = "warm";
-    outConfig.tone = t;
+    String canonicalTone;
+    if (!normalizeTone(obj["tone"].as<const char*>(), canonicalTone)) {
+      outErrorCode = "INVALID_CONFIG";
+      outErrorMessage = "Ton vocal invalide.";
+      return false;
+    }
+    outConfig.tone = canonicalTone;
   }
   if (obj["accent"].is<const char*>()) {
     outConfig.accent = trimCopy(obj["accent"].as<const char*>(), kMaxAccentLength);
   }
   if (obj["responseLength"].is<const char*>()) {
-    String rl = obj["responseLength"].as<const char*>();
-    rl.trim();
-    rl.toLowerCase();
-    outConfig.responseLength = rl;
+    String canonicalLen;
+    if (!normalizeResponseLength(obj["responseLength"].as<const char*>(), canonicalLen)) {
+      outErrorCode = "INVALID_CONFIG";
+      outErrorMessage = "Longueur de reponse invalide.";
+      return false;
+    }
+    outConfig.responseLength = canonicalLen;
   }
   if (obj["volume"].is<int>()) {
     int v = obj["volume"].as<int>();
@@ -269,10 +430,13 @@ bool ProfileManager::applyJsonPatch(JsonObjectConst obj,
     outConfig.muted = obj["muted"].as<bool>();
   }
   if (obj["interaction"].is<const char*>()) {
-    String inter = obj["interaction"].as<const char*>();
-    inter.trim();
-    inter.toLowerCase();
-    outConfig.interaction = inter;
+    String canonicalInter;
+    if (!normalizeInteraction(obj["interaction"].as<const char*>(), canonicalInter)) {
+      outErrorCode = "INVALID_CONFIG";
+      outErrorMessage = "Mode d'interaction non supporte dans la v0.1.0.1 (ptt uniquement).";
+      return false;
+    }
+    outConfig.interaction = canonicalInter;
   }
   if (obj["systemPrompt"].is<const char*>()) {
     String sp = obj["systemPrompt"].as<const char*>();

@@ -89,12 +89,53 @@ export function createDefaultConfig() {
   };
 }
 
+export const CANONICAL_PROVIDERS = Object.freeze(['gemini', 'openai']);
+export const CANONICAL_STYLES = Object.freeze(['natural', 'professional', 'expressive', 'narrative']);
+export const CANONICAL_TONES = Object.freeze(['neutral', 'calm', 'warm', 'cheerful', 'serious']);
+
+/**
+ * Normalise un nom de fournisseur vers la représentation canonique unique ('gemini' | 'openai').
+ * Retourne null pour tout fournisseur inconnu ou vide (refus explicite).
+ */
+export function normalizeProvider(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().toLowerCase();
+  if (s === 'gemini') return 'gemini';
+  if (s === 'openai') return 'openai';
+  return null;
+}
+
+export function normalizeLanguage(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/_/g, '-');
+  const match = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === cleaned.toLowerCase());
+  return match ? match.code : null;
+}
+
+export function normalizeStyle(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().toLowerCase();
+  return CANONICAL_STYLES.includes(s) ? s : null;
+}
+
+export function normalizeTone(raw) {
+  if (typeof raw !== 'string') return null;
+  let s = raw.trim().toLowerCase();
+  if (s === 'friendly') s = 'warm';
+  return CANONICAL_TONES.includes(s) ? s : null;
+}
+
 export function getDefaultVoiceForProvider(provider) {
-  return provider === 'openai' ? 'alloy' : 'Kore';
+  const canonical = normalizeProvider(provider);
+  if (canonical === 'openai') return 'alloy';
+  if (canonical === 'gemini') return 'Kore';
+  return '';
 }
 
 export function isVoiceCompatible(provider, voice, catalog = DEFAULT_VOICE_CATALOG) {
-  const list = catalog[provider];
+  const canonical = normalizeProvider(provider);
+  if (!canonical) return false;
+  const list = catalog[canonical];
   if (!Array.isArray(list)) return false;
   return list.some((v) => v.id === voice);
 }
@@ -122,11 +163,33 @@ export function stripSecretsAndUnknownFields(raw) {
   const base = createDefaultConfig();
   if (!raw || typeof raw !== 'object') return base;
 
-  const provider = raw.provider === 'openai' ? 'openai' : 'gemini';
+  const hasExplicitProvider = raw.provider !== undefined && raw.provider !== null;
+  const normalizedProvider = hasExplicitProvider ? normalizeProvider(raw.provider) : base.provider;
+  // Refus explicite d'un fournisseur inconnu : on conserve la valeur invalide pour que validateConfig() la rejette
+  const provider =
+    normalizedProvider !== null
+      ? normalizedProvider
+      : typeof raw.provider === 'string'
+      ? raw.provider.trim().toLowerCase()
+      : String(raw.provider);
+
   const voice =
-    typeof raw.voice === 'string' && isVoiceCompatible(provider, raw.voice)
+    normalizedProvider && typeof raw.voice === 'string' && isVoiceCompatible(normalizedProvider, raw.voice)
       ? raw.voice
-      : getDefaultVoiceForProvider(provider);
+      : typeof raw.voice === 'string' && raw.voice.trim()
+      ? raw.voice.trim().slice(0, 64)
+      : normalizedProvider
+      ? getDefaultVoiceForProvider(normalizedProvider)
+      : '';
+
+  const normalizedLang = typeof raw.language === 'string' ? normalizeLanguage(raw.language) : null;
+  const language = normalizedLang || (typeof raw.language === 'string' ? raw.language.trim() : base.language);
+
+  const normalizedStyle = typeof raw.style === 'string' ? normalizeStyle(raw.style) : null;
+  const style = normalizedStyle || (typeof raw.style === 'string' ? raw.style.trim().toLowerCase() : base.style);
+
+  const normalizedTone = typeof raw.tone === 'string' ? normalizeTone(raw.tone) : null;
+  const tone = normalizedTone || (typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : base.tone);
 
   const micRaw = raw.mic && typeof raw.mic === 'object' ? raw.mic : {};
 
@@ -136,10 +199,10 @@ export function stripSecretsAndUnknownFields(raw) {
     assistantName: typeof raw.assistantName === 'string' ? raw.assistantName.trim().slice(0, 64) : base.assistantName,
     role: typeof raw.role === 'string' ? raw.role.trim().slice(0, 128) : base.role,
     provider,
-    language: typeof raw.language === 'string' ? raw.language.trim() : base.language,
+    language,
     voice,
-    style: typeof raw.style === 'string' ? raw.style.trim().toLowerCase() : base.style,
-    tone: raw.tone === 'friendly' ? 'warm' : typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : base.tone,
+    style,
+    tone,
     accent: typeof raw.accent === 'string' ? raw.accent.trim().slice(0, 64) : '',
     responseLength: typeof raw.responseLength === 'string' ? raw.responseLength.trim().toLowerCase() : base.responseLength,
     volume: Number.isFinite(Number(raw.volume)) ? Math.round(Number(raw.volume)) : base.volume,
@@ -186,19 +249,20 @@ export function validateConfig(cfg, catalog = DEFAULT_VOICE_CATALOG) {
   if (typeof cfg.assistantName !== 'string' || !cfg.assistantName.trim() || cfg.assistantName.length > 64) {
     errors.push("Nom d'assistant invalide (1 à 64 caractères).");
   }
-  if (cfg.provider !== 'gemini' && cfg.provider !== 'openai') {
+  const canonicalProvider = normalizeProvider(cfg.provider);
+  if (!canonicalProvider) {
     errors.push('Fournisseur invalide (gemini ou openai attendu).');
   }
-  if (!SUPPORTED_LANGUAGES.some((l) => l.code === cfg.language)) {
+  if (!normalizeLanguage(cfg.language)) {
     errors.push(`Langue non supportée (${cfg.language}).`);
   }
-  if (!isVoiceCompatible(cfg.provider, cfg.voice, catalog)) {
+  if (!canonicalProvider || !isVoiceCompatible(canonicalProvider, cfg.voice, catalog)) {
     errors.push(`Voix « ${cfg.voice} » incompatible avec ${cfg.provider}.`);
   }
-  if (!['natural', 'professional', 'expressive', 'narrative'].includes(cfg.style)) {
+  if (!normalizeStyle(cfg.style)) {
     errors.push('Style vocal invalide.');
   }
-  if (!['neutral', 'calm', 'warm', 'cheerful', 'serious'].includes(cfg.tone)) {
+  if (!normalizeTone(cfg.tone)) {
     errors.push('Ton vocal invalide.');
   }
   if (!['short', 'medium', 'detailed'].includes(cfg.responseLength)) {

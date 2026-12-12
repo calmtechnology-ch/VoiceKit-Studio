@@ -15,6 +15,7 @@ struct VoiceControllerEvents {
   std::function<void(const char* eventName, std::function<void(JsonObject)> fillData)> onEmitEvent;
   std::function<void(const String& errMsg)> onErrorRecorded;
   std::function<void(int32_t latencyMs)> onLatencyRecorded;
+  std::function<void(const StudioConfig& syncedConfig)> onConfigSynced;
 };
 
 class VoiceController {
@@ -47,6 +48,9 @@ class VoiceController {
   void onDisplayMainButton();
 
   // État & capacités
+  const StudioConfig& getActiveConfig() const { return currentConfig_; }
+  String getEffectiveProvider() const;
+  bool isReconnecting() const;
   bool isWifiConfigured() const { return wifiConfigured_; }
   bool isWifiConnected() const;
   int32_t getWifiRssi() const;
@@ -71,12 +75,15 @@ class VoiceController {
 
  private:
   static bool isRealSecret(const String& value, const char* placeholderPrefix);
-  static VoiceProviderType toProviderType(const String& provider);
+  static bool toProviderType(const String& provider, VoiceProviderType& outType);
+  static String providerTypeToCanonical(VoiceProviderType type);
   static VoiceProfile buildVoiceProfile(const StudioConfig& cfg);
   static VoiceInteractionConfig buildInteractionConfig(const StudioConfig& cfg);
 
   void emitEvent(const char* name, std::function<void(JsonObject)> fillData);
   void emitStatusChanged();
+  void notifyConfigSynced();
+  void logDiagnosticState(const char* context) const;
 
   VoxCoreVoice voice_;
   VoiceInteractionConfig interactionCfg_;
@@ -99,6 +106,10 @@ class VoiceController {
   uint32_t reconnectStartedMs_ = 0;
   StudioConfig rollbackConfig_;
   bool hasRollbackConfig_ = false;
+
+  bool toneVolumeRestorePending_ = false;
+  uint8_t toneRestoreVolume_ = 0;
+  uint32_t toneEndMs_ = 0;
 };
 
 }  // namespace vkstudio

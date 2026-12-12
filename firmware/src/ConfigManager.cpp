@@ -23,7 +23,18 @@ bool ConfigManager::isModifiedSinceSave() const {
 }
 
 void ConfigManager::setActiveConfig(const StudioConfig& cfg) {
-  activeConfig_ = cfg;
+  StudioConfig normalized = cfg;
+  String errCode, errMsg;
+  if (ProfileManager::normalizeConfig(normalized, errCode, errMsg)) {
+    activeConfig_ = normalized;
+  } else {
+    // Normalise au minimum le fournisseur si reconnu afin de ne jamais stocker de casse divergente
+    String canonicalProv;
+    if (ProfileManager::normalizeProvider(normalized.provider, canonicalProv)) {
+      normalized.provider = canonicalProv;
+    }
+    activeConfig_ = normalized;
+  }
 }
 
 bool ConfigManager::loadFromNvs(StudioConfig& outConfig) {

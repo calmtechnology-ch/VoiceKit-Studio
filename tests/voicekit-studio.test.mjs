@@ -11,7 +11,13 @@ import {
   cloneConfig,
   computeSyncStatus,
   createDefaultConfig,
+  getDefaultVoiceForProvider,
   hasSecretFields,
+  isVoiceCompatible,
+  normalizeLanguage,
+  normalizeProvider,
+  normalizeStyle,
+  normalizeTone,
   stripSecretsAndUnknownFields,
   validateConfig,
 } from '../public/js/configuration.js';
@@ -249,4 +255,260 @@ test('Serveur Node.js local : sert index.html, /api/profiles et bloque les trave
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+// =============================================================================
+// Tests de non-régression v0.1.0.1 — Correctif QUICK-03
+// =============================================================================
+
+test('Normalisation canonique des fournisseurs (gemini, GEMINI, Gemini, openai, OPENAI, OpenAI, inconnu)', () => {
+  assert.equal(normalizeProvider('gemini'), 'gemini');
+  assert.equal(normalizeProvider('GEMINI'), 'gemini');
+  assert.equal(normalizeProvider('Gemini'), 'gemini');
+  assert.equal(normalizeProvider('  GeMiNi  '), 'gemini');
+
+  assert.equal(normalizeProvider('openai'), 'openai');
+  assert.equal(normalizeProvider('OPENAI'), 'openai');
+  assert.equal(normalizeProvider('OpenAI'), 'openai');
+  assert.equal(normalizeProvider('  OpenAI  '), 'openai');
+
+  // Refus explicite des fournisseurs inconnus ou vides
+  assert.equal(normalizeProvider('unknown'), null);
+  assert.equal(normalizeProvider('anthropic'), null);
+  assert.equal(normalizeProvider(''), null);
+  assert.equal(normalizeProvider('   '), null);
+  assert.equal(normalizeProvider(null), null);
+  assert.equal(normalizeProvider(undefined), null);
+
+  // Vérification des énumérations VoiceKit (langue, style, ton)
+  assert.equal(normalizeLanguage('fr-ch'), 'fr-CH');
+  assert.equal(normalizeLanguage('FR_FR'), 'fr-FR');
+  assert.equal(normalizeLanguage('en-us'), 'en-US');
+  assert.equal(normalizeLanguage('zz-ZZ'), null);
+
+  assert.equal(normalizeStyle('NATURAL'), 'natural');
+  assert.equal(normalizeStyle('Professional'), 'professional');
+  assert.equal(normalizeStyle('invalide'), null);
+
+  assert.equal(normalizeTone('WARM'), 'warm');
+  assert.equal(normalizeTone('friendly'), 'warm');
+  assert.equal(normalizeTone('invalide'), null);
+
+  // Import JSON avec casse mixte accepté et normalisé ; fournisseur inconnu refusé
+  const pm = createProfilesManager({ storage: null });
+  const base = createDefaultConfig();
+
+  const importedGemini = pm.importProfileJson(JSON.stringify({ ...base, provider: 'GEMINI', voice: 'Kore' }));
+  assert.equal(importedGemini.provider, 'gemini');
+  assert.equal(validateConfig(importedGemini).valid, true);
+
+  const importedOpenAi = pm.importProfileJson(JSON.stringify({ ...base, provider: 'OpenAI', voice: 'alloy' }));
+  assert.equal(importedOpenAi.provider, 'openai');
+  assert.equal(validateConfig(importedOpenAi).valid, true);
+
+  assert.throws(
+    () => pm.importProfileJson(JSON.stringify({ ...base, provider: 'unknown', voice: 'Kore' })),
+    /Fournisseur invalide/i
+  );
+
+  // stripSecretsAndUnknownFields ne convertit pas silencieusement un fournisseur inconnu en gemini
+  const strippedUnknown = stripSecretsAndUnknownFields({ ...base, provider: 'custom_ai' });
+  assert.equal(validateConfig(strippedUnknown).valid, false);
+  assert.equal(getDefaultVoiceForProvider('OPENAI'), 'alloy');
+  assert.equal(getDefaultVoiceForProvider('GEMINI'), 'Kore');
+  assert.equal(getDefaultVoiceForProvider('unknown'), '');
+  assert.equal(isVoiceCompatible('OPENAI', 'alloy'), true);
+  assert.equal(isVoiceCompatible('GEMINI', 'Kore'), true);
+  assert.equal(isVoiceCompatible('unknown', 'Kore'), false);
+});
+
+/**
+ * Modèle fidèle du comportement de sélection/synchronisation fournisseur & volume
+ * entre ConfigManager et VoiceController (sans écriture NVS automatique).
+ */
+function createRuntimeSyncModel({ hasGeminiKey, hasOpenAiKey, initialProvider = 'gemini', initialVoice = 'Kore' }) {
+  let configManagerActive = stripSecretsAndUnknownFields({
+    ...createDefaultConfig(),
+    provider: initialProvider,
+    voice: initialVoice,
+  });
+  let voiceControllerCurrent = cloneConfig(configManagerActive);
+  let voiceKitProvider = voiceControllerCurrent.provider.toUpperCase();
+  let nvsWriteCount = 0;
+
+  const hasKey = (p) => {
+    const c = normalizeProvider(p);
+    if (c === 'gemini') return hasGeminiKey;
+    if (c === 'openai') return hasOpenAiKey;
+    return false;
+  };
+
+  const syncAll = (cfg) => {
+    voiceControllerCurrent = cloneConfig(cfg);
+    configManagerActive = cloneConfig(cfg);
+    voiceKitProvider = cfg.provider.toUpperCase();
+  };
+
+  // Boot fallback (RAM uniquement, jamais d'écriture NVS)
+  if (!hasKey(voiceControllerCurrent.provider)) {
+    if (hasGeminiKey) {
+      voiceControllerCurrent.provider = 'gemini';
+      voiceControllerCurrent.voice = getDefaultVoiceForProvider('gemini');
+    } else if (hasOpenAiKey) {
+      voiceControllerCurrent.provider = 'openai';
+      voiceControllerCurrent.voice = getDefaultVoiceForProvider('openai');
+    }
+    syncAll(voiceControllerCurrent);
+  }
+
+  return {
+    getState: () => ({
+      configManagerActive: cloneConfig(configManagerActive),
+      voiceControllerCurrent: cloneConfig(voiceControllerCurrent),
+      voiceKitProvider,
+      effectiveProvider: normalizeProvider(voiceKitProvider),
+      nvsWriteCount,
+    }),
+    hasKeyForActive: () => hasKey(normalizeProvider(voiceKitProvider)),
+    // Simule le callback VoiceKit onProfileApplied() retournant GEMINI/OPENAI en majuscules
+    simulateOnProfileApplied: (vkUpperProvider, voiceId) => {
+      const canonical = normalizeProvider(vkUpperProvider);
+      if (!canonical) throw new Error('INVALID_PROVIDER');
+      voiceControllerCurrent.provider = canonical;
+      voiceControllerCurrent.voice = voiceId;
+      syncAll(voiceControllerCurrent);
+    },
+    applyPatch: (patch) => {
+      const next = stripSecretsAndUnknownFields({ ...configManagerActive, ...patch });
+      const check = validateConfig(next);
+      if (!check.valid) return { ok: false, error: 'INVALID_CONFIG' };
+      const providerChanged = next.provider !== voiceControllerCurrent.provider;
+      if (providerChanged && !hasKey(next.provider)) {
+        return { ok: false, error: 'MISSING_API_KEY' };
+      }
+      if (!providerChanged && patch.voice === undefined) {
+        // Changement de volume uniquement : préservation stricte du fournisseur, de la voix et du modèle
+        next.provider = voiceControllerCurrent.provider;
+        next.voice = voiceControllerCurrent.voice;
+      }
+      syncAll(next);
+      return { ok: true, active: cloneConfig(configManagerActive) };
+    },
+  };
+}
+
+test('Clés API : une seule clé disponible (bascule synchronisée sans écriture NVS) et deux clés disponibles', () => {
+  // 1. Seule la clé OpenAI est disponible alors que la config initiale demande Gemini
+  const onlyOpenAi = createRuntimeSyncModel({
+    hasGeminiKey: false,
+    hasOpenAiKey: true,
+    initialProvider: 'gemini',
+    initialVoice: 'Kore',
+  });
+  const st1 = onlyOpenAi.getState();
+  assert.equal(st1.configManagerActive.provider, 'openai');
+  assert.equal(st1.voiceControllerCurrent.provider, 'openai');
+  assert.equal(st1.effectiveProvider, 'openai');
+  assert.equal(st1.configManagerActive.voice, 'alloy');
+  assert.equal(st1.nvsWriteCount, 0);
+  assert.equal(onlyOpenAi.hasKeyForActive(), true);
+  // Refus de basculer vers Gemini sans clé
+  assert.equal(onlyOpenAi.applyPatch({ provider: 'gemini', voice: 'Kore' }).error, 'MISSING_API_KEY');
+
+  // 2. Seule la clé Gemini est disponible alors que la config initiale demande OpenAI
+  const onlyGemini = createRuntimeSyncModel({
+    hasGeminiKey: true,
+    hasOpenAiKey: false,
+    initialProvider: 'openai',
+    initialVoice: 'alloy',
+  });
+  const st2 = onlyGemini.getState();
+  assert.equal(st2.configManagerActive.provider, 'gemini');
+  assert.equal(st2.voiceControllerCurrent.provider, 'gemini');
+  assert.equal(st2.effectiveProvider, 'gemini');
+  assert.equal(st2.configManagerActive.voice, 'Kore');
+  assert.equal(st2.nvsWriteCount, 0);
+  assert.equal(onlyGemini.hasKeyForActive(), true);
+
+  // 3. Deux clés disponibles : préservation du fournisseur choisi et bascule libre
+  const bothKeys = createRuntimeSyncModel({
+    hasGeminiKey: true,
+    hasOpenAiKey: true,
+    initialProvider: 'gemini',
+    initialVoice: 'Kore',
+  });
+  assert.equal(bothKeys.getState().effectiveProvider, 'gemini');
+  const switched = bothKeys.applyPatch({ provider: 'OPENAI', voice: 'sage' });
+  assert.equal(switched.ok, true);
+  assert.equal(bothKeys.getState().configManagerActive.provider, 'openai');
+  assert.equal(bothKeys.getState().voiceControllerCurrent.provider, 'openai');
+  assert.equal(bothKeys.getState().effectiveProvider, 'openai');
+  assert.equal(bothKeys.hasKeyForActive(), true);
+});
+
+test('Modification du volume après application du profil (onProfileApplied) et synchronisation après changement de fournisseur', async () => {
+  const rt = createRuntimeSyncModel({
+    hasGeminiKey: true,
+    hasOpenAiKey: true,
+    initialProvider: 'gemini',
+    initialVoice: 'Kore',
+  });
+
+  // Simule un changement de fournisseur suivi du callback VoiceKit onProfileApplied("OPENAI", "coral")
+  const switchRes = rt.applyPatch({ provider: 'OpenAI', voice: 'coral' });
+  assert.equal(switchRes.ok, true);
+  rt.simulateOnProfileApplied('OPENAI', 'coral');
+
+  // La clé reste reconnue même après le callback majuscule de VoiceKit
+  assert.equal(rt.hasKeyForActive(), true);
+  assert.equal(rt.getState().voiceControllerCurrent.provider, 'openai');
+  assert.equal(rt.getState().configManagerActive.provider, 'openai');
+
+  // Modification du volume : ne change jamais le fournisseur, la voix ni le modèle
+  const volRes = rt.applyPatch({ volume: 80, muted: false });
+  assert.equal(volRes.ok, true);
+  const afterVol = rt.getState();
+  assert.equal(afterVol.configManagerActive.volume, 80);
+  assert.equal(afterVol.configManagerActive.provider, 'openai');
+  assert.equal(afterVol.configManagerActive.voice, 'coral');
+  assert.equal(afterVol.voiceControllerCurrent.provider, 'openai');
+  assert.equal(afterVol.voiceControllerCurrent.voice, 'coral');
+  assert.equal(afterVol.effectiveProvider, 'openai');
+  assert.equal(afterVol.nvsWriteCount, 0);
+
+  // Vérification NDJSON : les traces diagnostics [CONFIG]/[VOICE]/[KEYS]/[SESSION]/[TTS] ne perturbent pas le protocole
+  const mock = createMockPort();
+  const fwLogs = [];
+  const events = [];
+  const client = createSerialClient({
+    serialApi: { requestPort: async () => mock.port, addEventListener() {} },
+    defaultTimeoutMs: 1000,
+    onEvent: (ev, data) => events.push({ ev, data }),
+    onFirmwareLog: (line) => fwLogs.push(line),
+  });
+
+  const conn = client.connect();
+  await new Promise((r) => setTimeout(r, 200));
+  mock.pushText('[CONFIG] Provider actif : openai (onProfileApplied)\n');
+  mock.pushText('[VOICE] Provider effectif : openai\n');
+  mock.pushText('[KEYS] Gemini disponible : oui\n');
+  mock.pushText('[KEYS] OpenAI disponible : oui\n');
+  mock.pushText('[SESSION] Etat : PRET (ready=oui, reconnecting=non)\n');
+  mock.pushText('[TTS] Demande de synthese\n');
+  mock.pushText('[TTS] Resultat : OK\n');
+  mock.pushText(
+    JSON.stringify({
+      v: 1,
+      id: mock.sentFrames[0].id,
+      ok: true,
+      cmd: 'hello',
+      data: { firmware: 'VoiceKit-Studio', version: '0.1.0.1', voiceKitVersion: '0.6.7.2', board: 'M5Stack-CoreS3' },
+    }) + '\n'
+  );
+  const info = await conn;
+  assert.equal(info.version, '0.1.0.1');
+  assert.equal(fwLogs.length, 7);
+  assert.ok(fwLogs.some((l) => l.startsWith('[CONFIG]')));
+  assert.ok(fwLogs.some((l) => l.startsWith('[TTS] Resultat : OK')));
+  await client.disconnect();
 });

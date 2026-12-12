@@ -68,17 +68,43 @@ bool VoiceController::isRealSecret(const String& value, const char* placeholderP
   return true;
 }
 
-VoiceProviderType VoiceController::toProviderType(const String& provider) {
-  return (provider == "openai") ? VoiceProviderType::OPENAI : VoiceProviderType::GEMINI;
+bool VoiceController::toProviderType(const String& provider, VoiceProviderType& outType) {
+  String canonical;
+  if (!ProfileManager::normalizeProvider(provider, canonical)) {
+    return false;
+  }
+  outType = (canonical == "openai") ? VoiceProviderType::OPENAI : VoiceProviderType::GEMINI;
+  return true;
+}
+
+String VoiceController::providerTypeToCanonical(VoiceProviderType type) {
+  String canonical;
+  if (ProfileManager::normalizeProvider(voiceProviderTypeToString(type), canonical)) {
+    return canonical;
+  }
+  return (type == VoiceProviderType::OPENAI) ? "openai" : "gemini";
 }
 
 VoiceProfile VoiceController::buildVoiceProfile(const StudioConfig& cfg) {
   VoiceProfile profile;
-  profile.provider = toProviderType(cfg.provider);
-  profile.language = cfg.language;
+  VoiceProviderType ptype = VoiceProviderType::GEMINI;
+  toProviderType(cfg.provider, ptype);
+  profile.provider = ptype;
+
+  String canonicalLang = cfg.language;
+  ProfileManager::normalizeLanguage(cfg.language, canonicalLang);
+  profile.language = canonicalLang.isEmpty() ? cfg.language : canonicalLang;
+
   profile.voiceId = cfg.voice;
-  profile.style = stringToVoiceStyle(cfg.style);
-  profile.tone = stringToVoiceTone(cfg.tone);
+
+  String canonicalStyle = cfg.style;
+  ProfileManager::normalizeStyle(cfg.style, canonicalStyle);
+  profile.style = stringToVoiceStyle(canonicalStyle.isEmpty() ? "natural" : canonicalStyle);
+
+  String canonicalTone = cfg.tone;
+  ProfileManager::normalizeTone(cfg.tone, canonicalTone);
+  profile.tone = stringToVoiceTone(canonicalTone.isEmpty() ? "neutral" : canonicalTone);
+
   profile.accent = cfg.accent;
   return profile;
 }
@@ -104,11 +130,33 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   events_ = std::move(events);
   currentConfig_ = initialConfig;
 
+  // Normalisation canonique stricte dès l'initialisation
+  String normErrCode, normErrMsg;
+  if (!ProfileManager::normalizeConfig(currentConfig_, normErrCode, normErrMsg)) {
+    String canonicalProv;
+    if (!ProfileManager::normalizeProvider(currentConfig_.provider, canonicalProv)) {
+      currentConfig_.provider = "gemini";
+      currentConfig_.voice = ProfileManager::defaultVoiceForProvider("gemini");
+    } else {
+      currentConfig_.provider = canonicalProv;
+    }
+    String canonicalVal;
+    if (ProfileManager::normalizeLanguage(currentConfig_.language, canonicalVal)) {
+      currentConfig_.language = canonicalVal;
+    }
+    if (ProfileManager::normalizeStyle(currentConfig_.style, canonicalVal)) {
+      currentConfig_.style = canonicalVal;
+    }
+    if (ProfileManager::normalizeTone(currentConfig_.tone, canonicalVal)) {
+      currentConfig_.tone = canonicalVal;
+    }
+  }
+
   wifiConfigured_ = isRealSecret(wifiSsid, "VOTRE_");
   hasGeminiKey_ = isRealSecret(geminiApiKey, "VOTRE_");
   hasOpenAiKey_ = isRealSecret(openAiApiKey, "VOTRE_");
 
-  // Si le fournisseur choisi n'a pas de clé mais l'autre en a une, bascule proprement au démarrage
+  // Si le fournisseur choisi n'a pas de clé mais l'autre en a une, bascule proprement au démarrage (RAM uniquement)
   if (!hasKeyForProvider(currentConfig_.provider)) {
     if (hasGeminiKey_) {
       currentConfig_.provider = "gemini";
@@ -118,6 +166,9 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
       currentConfig_.voice = ProfileManager::defaultVoiceForProvider("openai");
     }
   }
+
+  // Synchroniser ConfigManager en RAM avec le fournisseur effectivement retenu (sans écriture NVS)
+  notifyConfigSynced();
 
   interactionCfg_ = buildInteractionConfig(currentConfig_);
   interaction_.setConfig(interactionCfg_);
@@ -158,7 +209,9 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
 
   // Configuration VoiceKit v0.6.7.2
   VoiceKitConfig vcfg;
-  vcfg.provider = toProviderType(currentConfig_.provider);
+  VoiceProviderType bootProvider = VoiceProviderType::GEMINI;
+  toProviderType(currentConfig_.provider, bootProvider);
+  vcfg.provider = bootProvider;
   vcfg.geminiApiKey = hasGeminiKey_ ? geminiApiKey : "";
   vcfg.openAiApiKey = hasOpenAiKey_ ? openAiApiKey : "";
   vcfg.apiKey = (vcfg.provider == VoiceProviderType::OPENAI) ? vcfg.openAiApiKey : vcfg.geminiApiKey;
@@ -195,8 +248,9 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
     lastError_ = "";
     lastInfoLine_ = "Session IA connectee";
     interaction_.notifyReady();
+    logDiagnosticState("onReady");
     emitEvent("session_changed", [this](JsonObject d) {
-      d["provider"] = currentConfig_.provider;
+      d["provider"] = getEffectiveProvider();
       d["model"] = getActiveModel();
       d["sessionState"] = getSessionStateString();
       d["ready"] = true;
@@ -207,7 +261,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   voice_.onStateChanged([this](VoiceState st) {
     interaction_.notifyVoiceStateChanged(st);
     emitEvent("session_changed", [this](JsonObject d) {
-      d["provider"] = currentConfig_.provider;
+      d["provider"] = getEffectiveProvider();
       d["model"] = getActiveModel();
       d["sessionState"] = getSessionStateString();
       d["ready"] = voice_.isReady();
@@ -248,12 +302,23 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   voice_.onProfileApplied([this](const VoiceProfile& p) {
     reconnectPending_ = false;
     hasRollbackConfig_ = false;
-    currentConfig_.provider = voiceProviderTypeToString(p.provider);
+    currentConfig_.provider = providerTypeToCanonical(p.provider);
     currentConfig_.voice = p.voiceId;
-    currentConfig_.language = p.language;
-    currentConfig_.style = voiceStyleToString(p.style);
-    currentConfig_.tone = voiceToneToString(p.tone);
+
+    String canonicalVal;
+    if (ProfileManager::normalizeLanguage(p.language, canonicalVal)) {
+      currentConfig_.language = canonicalVal;
+    }
+    if (ProfileManager::normalizeStyle(voiceStyleToString(p.style), canonicalVal)) {
+      currentConfig_.style = canonicalVal;
+    }
+    if (ProfileManager::normalizeTone(voiceToneToString(p.tone), canonicalVal)) {
+      currentConfig_.tone = canonicalVal;
+    }
     currentConfig_.accent = p.accent;
+    notifyConfigSynced();
+    logDiagnosticState("onProfileApplied");
+
     lastInfoLine_ = "Profil vocal applique (" + currentConfig_.voice + ")";
     emitEvent("config_applied", [this](JsonObject d) {
       d["provider"] = currentConfig_.provider;
@@ -303,10 +368,17 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
     if (events_.onErrorRecorded) events_.onErrorRecorded(lastError_);
   }
 
+  logDiagnosticState("begin");
   return initialized_;
 }
 
 void VoiceController::update(Diagnostics& diagnostics) {
+  // Restauration non bloquante du volume haut-parleur après un bip local (indépendant de VoiceKit)
+  if (toneVolumeRestorePending_ && millis() >= toneEndMs_ && !M5.Speaker.isPlaying()) {
+    M5.Speaker.setVolume(toneRestoreVolume_);
+    toneVolumeRestorePending_ = false;
+  }
+
   if (!initialized_) return;
 
   uint32_t t0 = micros();
@@ -340,11 +412,20 @@ void VoiceController::update(Diagnostics& diagnostics) {
     });
 
     // Tentative de retour propre au fournisseur précédent si disponible
-    if (hasRollbackConfig_ && hasKeyForProvider(rollbackConfig_.provider)) {
-      VoiceProfile prevProfile = buildVoiceProfile(rollbackConfig_);
+    if (hasRollbackConfig_) {
+      String canonicalRollbackProv;
+      if (ProfileManager::normalizeProvider(rollbackConfig_.provider, canonicalRollbackProv)) {
+        rollbackConfig_.provider = canonicalRollbackProv;
+        if (hasKeyForProvider(rollbackConfig_.provider)) {
+          VoiceProfile prevProfile = buildVoiceProfile(rollbackConfig_);
+          hasRollbackConfig_ = false;
+          currentConfig_ = rollbackConfig_;
+          notifyConfigSynced();
+          voice_.applyVoiceProfile(prevProfile, true);
+          logDiagnosticState("rollback");
+        }
+      }
       hasRollbackConfig_ = false;
-      currentConfig_ = rollbackConfig_;
-      voice_.applyVoiceProfile(prevProfile, true);
     }
     emitStatusChanged();
   }
@@ -356,6 +437,7 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
                                   bool& outPromptNeedsReboot,
                                   String& outErrorCode,
                                   String& outErrorMessage) {
+  (void)prevConfig;
   outAsyncReconnect = false;
   outPromptNeedsReboot = false;
 
@@ -365,33 +447,46 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
     return false;
   }
 
-  const bool providerChanged = (nextConfig.provider != prevConfig.provider);
-  const bool voiceChanged = (nextConfig.voice != prevConfig.voice);
-  const bool langChanged = (nextConfig.language != prevConfig.language);
-  const bool styleChanged = (nextConfig.style != prevConfig.style);
-  const bool toneChanged = (nextConfig.tone != prevConfig.tone);
-  const bool accentChanged = (nextConfig.accent != prevConfig.accent);
-  const bool profileChanged =
-      providerChanged || voiceChanged || langChanged || styleChanged || toneChanged || accentChanged;
-
-  if (providerChanged && !hasKeyForProvider(nextConfig.provider)) {
-    outErrorCode = "MISSING_API_KEY";
-    outErrorMessage = "Aucune cle API configuree dans secrets.h pour " + nextConfig.provider + ".";
+  StudioConfig normalizedNext = nextConfig;
+  if (!ProfileManager::normalizeConfig(normalizedNext, outErrorCode, outErrorMessage)) {
     return false;
   }
 
-  // 1. Volume / Muet : application immédiate sans reconnexion
-  if (nextConfig.volume != prevConfig.volume || nextConfig.muted != prevConfig.muted) {
-    voice_.setVolume(nextConfig.muted ? 0 : nextConfig.volume);
+  VoiceProviderType targetProviderType = VoiceProviderType::GEMINI;
+  if (!toProviderType(normalizedNext.provider, targetProviderType)) {
+    outErrorCode = "INVALID_PROVIDER";
+    outErrorMessage = "Fournisseur non supporte (gemini ou openai requis).";
+    return false;
+  }
+
+  const bool providerChanged = (normalizedNext.provider != currentConfig_.provider);
+  const bool voiceChanged = (normalizedNext.voice != currentConfig_.voice);
+  const bool langChanged = (normalizedNext.language != currentConfig_.language);
+  const bool styleChanged = (normalizedNext.style != currentConfig_.style);
+  const bool toneChanged = (normalizedNext.tone != currentConfig_.tone);
+  const bool accentChanged = (normalizedNext.accent != currentConfig_.accent);
+  const bool profileChanged =
+      providerChanged || voiceChanged || langChanged || styleChanged || toneChanged || accentChanged;
+
+  if (providerChanged && !hasKeyForProvider(normalizedNext.provider)) {
+    outErrorCode = "MISSING_API_KEY";
+    outErrorMessage = "Aucune cle API configuree dans secrets.h pour " + normalizedNext.provider + ".";
+    return false;
+  }
+
+  // 1. Volume / Muet : application immédiate sans reconnexion ni modification du fournisseur/voix/modèle
+  if (normalizedNext.volume != currentConfig_.volume || normalizedNext.muted != currentConfig_.muted) {
+    toneVolumeRestorePending_ = false;
+    voice_.setVolume(normalizedNext.muted ? 0 : normalizedNext.volume);
   }
 
   // 2. Seuils microphone / VAD : application immédiate sur VoiceInteractionController
-  interactionCfg_ = buildInteractionConfig(nextConfig);
+  interactionCfg_ = buildInteractionConfig(normalizedNext);
   interaction_.setConfig(interactionCfg_);
 
   // 3. Instructions système : mise à jour immédiate de systemInstruction,
   // et signalement transparent de la limite VoiceKit v0.6.7.2 pour conversationInstruction
-  String newEffectivePrompt = ProfileManager::buildEffectiveSystemPrompt(nextConfig);
+  String newEffectivePrompt = ProfileManager::buildEffectiveSystemPrompt(normalizedNext);
   if (newEffectivePrompt != bootConversationPrompt_) {
     voice_.setSystemInstruction(newEffectivePrompt);
     outPromptNeedsReboot = true;
@@ -399,20 +494,20 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
 
   // 4. Changement de fournisseur ou profil vocal
   if (profileChanged) {
+    if (isReconnecting()) {
+      outErrorCode = "BUSY";
+      outErrorMessage = "Reconnexion IA deja en cours, reessayez dans un instant.";
+      return false;
+    }
     // Arrêt propre préalable si une interaction ou lecture est en cours
     if (isBusy()) {
       triggerStop();
     }
-    if (voice_.isConnecting()) {
-      outErrorCode = "BUSY";
-      outErrorMessage = "Connexion IA deja en cours, reessayez dans un instant.";
-      return false;
-    }
 
-    rollbackConfig_ = prevConfig;
+    rollbackConfig_ = currentConfig_;
     hasRollbackConfig_ = true;
 
-    VoiceProfile targetProfile = buildVoiceProfile(nextConfig);
+    VoiceProfile targetProfile = buildVoiceProfile(normalizedNext);
     if (!voice_.applyVoiceProfile(targetProfile, isWifiConnected())) {
       hasRollbackConfig_ = false;
       outErrorCode = "VOICE_ERROR";
@@ -425,11 +520,17 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
     reconnectPending_ = isWifiConnected();
     reconnectStartedMs_ = millis();
     outAsyncReconnect = true;
-    lastInfoLine_ = providerChanged ? ("Bascule vers " + nextConfig.provider + "...")
-                                    : ("Mise a jour voix " + nextConfig.voice + "...");
+    lastInfoLine_ = providerChanged ? ("Bascule vers " + normalizedNext.provider + "...")
+                                    : ("Mise a jour voix " + normalizedNext.voice + "...");
+  } else {
+    // Préservation stricte du fournisseur, de la voix et du modèle lors d'un changement de volume ou micro
+    normalizedNext.provider = currentConfig_.provider;
+    normalizedNext.voice = currentConfig_.voice;
   }
 
-  currentConfig_ = nextConfig;
+  currentConfig_ = normalizedNext;
+  notifyConfigSynced();
+  logDiagnosticState("applyConfig");
   emitStatusChanged();
   return true;
 }
@@ -437,9 +538,13 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
 bool VoiceController::testVoice(const String& text,
                                 String& outErrorCode,
                                 String& outErrorMessage) {
+  Serial.println("[TTS] Demande de synthese");
+  logDiagnosticState("testVoice");
+
   if (!initialized_) {
     outErrorCode = "NOT_INITIALIZED";
     outErrorMessage = "Moteur vocal non initialise.";
+    Serial.println("[TTS] Resultat : ECHEC (NOT_INITIALIZED)");
     return false;
   }
   String trimmed = text;
@@ -447,44 +552,78 @@ bool VoiceController::testVoice(const String& text,
   if (trimmed.isEmpty()) {
     outErrorCode = "EMPTY_TEXT";
     outErrorMessage = "Le texte a prononcer est vide.";
+    Serial.println("[TTS] Resultat : ECHEC (EMPTY_TEXT)");
     return false;
   }
   if (!isWifiConnected()) {
     outErrorCode = "WIFI_DISCONNECTED";
     outErrorMessage = "Wi-Fi non connecte : impossible de tester la voix.";
+    Serial.println("[TTS] Resultat : ECHEC (WIFI_DISCONNECTED)");
     return false;
   }
-  if (!hasKeyForProvider(currentConfig_.provider)) {
+  if (isReconnecting()) {
+    outErrorCode = "RECONNECTING";
+    outErrorMessage = "Reconnexion de la session IA en cours, veuillez patienter.";
+    Serial.println("[TTS] Resultat : ECHEC (RECONNECTING)");
+    return false;
+  }
+
+  String effectiveProvider = getEffectiveProvider();
+  if (effectiveProvider.isEmpty()) {
+    outErrorCode = "INVALID_PROVIDER";
+    outErrorMessage = "Fournisseur actif inconnu ou invalide.";
+    Serial.println("[TTS] Resultat : ECHEC (INVALID_PROVIDER)");
+    return false;
+  }
+  if (!hasKeyForProvider(effectiveProvider)) {
     outErrorCode = "MISSING_API_KEY";
-    outErrorMessage = "Cle API manquante pour le fournisseur actif.";
+    outErrorMessage = "Cle API manquante pour le fournisseur actif (" + effectiveProvider + ").";
+    Serial.println("[TTS] Resultat : ECHEC (MISSING_API_KEY)");
     return false;
   }
+
   if (isBusy()) {
     triggerStop();
   }
+
+  if (!voice_.isReady()) {
+    outErrorCode = "SESSION_NOT_READY";
+    outErrorMessage = "Session IA non prete (" + getSessionStateString() + "). Reessayez dans un instant.";
+    Serial.printf("[TTS] Resultat : ECHEC (SESSION_NOT_READY: %s)\n", getSessionStateString().c_str());
+    return false;
+  }
+
   if (!voice_.say(trimmed)) {
     outErrorCode = "VOICE_ERROR";
     outErrorMessage = voice_.getLastError().isEmpty()
                           ? "Le moteur vocal n'a pas pu prononcer la phrase."
                           : voice_.getLastError();
+    Serial.printf("[TTS] Resultat : ECHEC (%s)\n", outErrorMessage.c_str());
     return false;
   }
   lastInfoLine_ = "Test vocal en cours...";
+  Serial.println("[TTS] Resultat : OK");
   emitStatusChanged();
   return true;
 }
 
 bool VoiceController::testTone(String& outErrorCode, String& outErrorMessage) {
-  if (isBusy() || isSpeaking()) {
+  // Indépendant des clés API, du Wi-Fi et de la session IA
+  if (initialized_ && (isBusy() || isSpeaking())) {
     outErrorCode = "BUSY";
     outErrorMessage = "Audio occupe, arretez la lecture avant le test sonore.";
     return false;
   }
-  uint8_t prevVol = M5.Speaker.getVolume();
+  uint8_t prevVol = toneVolumeRestorePending_ ? toneRestoreVolume_ : M5.Speaker.getVolume();
   uint8_t scaled = currentConfig_.muted ? 0 : static_cast<uint8_t>((currentConfig_.volume * 255 + 50) / 100);
   M5.Speaker.setVolume(scaled);
   M5.Speaker.tone(880, 180);
-  M5.Speaker.setVolume(prevVol > 0 ? prevVol : scaled);
+
+  // Maintien du volume pendant toute la lecture du bip (restauration différée non bloquante dans update())
+  toneRestoreVolume_ = prevVol;
+  toneEndMs_ = millis() + 200;
+  toneVolumeRestorePending_ = (prevVol != scaled);
+
   lastInfoLine_ = "Test sonore haut-parleur";
   return true;
 }
@@ -543,9 +682,25 @@ int32_t VoiceController::getWifiRssi() const {
   return isWifiConnected() ? WiFi.RSSI() : 0;
 }
 
+String VoiceController::getEffectiveProvider() const {
+  if (initialized_) {
+    return providerTypeToCanonical(voice_.getProviderType());
+  }
+  return ProfileManager::normalizeProviderOrEmpty(currentConfig_.provider);
+}
+
+bool VoiceController::isReconnecting() const {
+  return reconnectPending_ ||
+         (initialized_ && (voice_.isConnecting() || voice_.isProfileChangePending() || voice_.isSessionDisconnecting()));
+}
+
 bool VoiceController::hasKeyForProvider(const String& provider) const {
-  if (provider == "openai") return hasOpenAiKey_;
-  if (provider == "gemini") return hasGeminiKey_;
+  String canonical;
+  if (!ProfileManager::normalizeProvider(provider, canonical)) {
+    return false;
+  }
+  if (canonical == "openai") return hasOpenAiKey_;
+  if (canonical == "gemini") return hasGeminiKey_;
   return false;
 }
 
@@ -554,7 +709,7 @@ bool VoiceController::isBusy() const {
 }
 
 String VoiceController::getActiveModel() const {
-  return (currentConfig_.provider == "openai") ? String(kOpenAiModel) : String(kGeminiModel);
+  return (getEffectiveProvider() == "openai") ? String(kOpenAiModel) : String(kGeminiModel);
 }
 
 String VoiceController::getSessionStateString() const {
@@ -593,7 +748,8 @@ DisplayState VoiceController::getDisplayState() const {
 DisplayViewModel VoiceController::buildDisplayViewModel(const StudioConfig& cfg) const {
   DisplayViewModel vm;
   vm.assistantName = cfg.assistantName;
-  vm.provider = cfg.provider;
+  String effectiveProv = getEffectiveProvider();
+  vm.provider = effectiveProv.isEmpty() ? ProfileManager::normalizeProviderOrEmpty(cfg.provider) : effectiveProv;
   vm.voice = cfg.voice;
   vm.volume = cfg.volume;
   vm.muted = cfg.muted;
@@ -610,7 +766,7 @@ VoiceRuntimeSnapshot VoiceController::buildRuntimeSnapshot() const {
   snap.wifiConfigured = wifiConfigured_;
   snap.wifiConnected = isWifiConnected();
   snap.wifiRssi = getWifiRssi();
-  snap.provider = currentConfig_.provider;
+  snap.provider = getEffectiveProvider();
   snap.model = getActiveModel();
   snap.sessionState = getSessionStateString();
   const ConnectionMetrics& cm = voice_.getConnectionMetrics();
@@ -658,7 +814,8 @@ void VoiceController::writeStatusJson(JsonObject obj, const StudioConfig& cfg) c
   obj["interactionState"] = getInteractionStateString();
   obj["assistantName"] = cfg.assistantName;
   obj["profileName"] = cfg.profileName;
-  obj["provider"] = cfg.provider;
+  String effectiveProv = getEffectiveProvider();
+  obj["provider"] = effectiveProv.isEmpty() ? ProfileManager::normalizeProviderOrEmpty(cfg.provider) : effectiveProv;
   obj["model"] = getActiveModel();
   obj["voice"] = cfg.voice;
   obj["language"] = cfg.language;
@@ -685,8 +842,14 @@ void VoiceController::writeVoicesJson(JsonObject obj, const String& providerFilt
     lo["label"] = l.label;
   }
 
+  String canonicalFilter;
+  bool hasFilter = !providerFilter.isEmpty();
+  if (hasFilter) {
+    ProfileManager::normalizeProvider(providerFilter, canonicalFilter);
+  }
+
   JsonObject voicesByProvider = obj["voices"].to<JsonObject>();
-  if (providerFilter.isEmpty() || providerFilter == "gemini") {
+  if (!hasFilter || canonicalFilter == "gemini") {
     JsonArray arr = voicesByProvider["gemini"].to<JsonArray>();
     for (const auto& v : kGeminiCatalog) {
       JsonObject vo = arr.add<JsonObject>();
@@ -696,7 +859,7 @@ void VoiceController::writeVoicesJson(JsonObject obj, const String& providerFilt
       vo["provider"] = "gemini";
     }
   }
-  if (providerFilter.isEmpty() || providerFilter == "openai") {
+  if (!hasFilter || canonicalFilter == "openai") {
     JsonArray arr = voicesByProvider["openai"].to<JsonArray>();
     for (const auto& v : kOpenAiCatalog) {
       JsonObject vo = arr.add<JsonObject>();
@@ -718,6 +881,29 @@ void VoiceController::emitStatusChanged() {
   emitEvent("status_changed", [this](JsonObject d) {
     writeStatusJson(d, currentConfig_);
   });
+}
+
+void VoiceController::notifyConfigSynced() {
+  if (events_.onConfigSynced) {
+    events_.onConfigSynced(currentConfig_);
+  }
+}
+
+void VoiceController::logDiagnosticState(const char* context) const {
+  // Traces structurées exploitables hors trames NDJSON, strictement sans aucune clé API
+  String configProv = ProfileManager::normalizeProviderOrEmpty(currentConfig_.provider);
+  String effectiveProv = getEffectiveProvider();
+  Serial.printf("[CONFIG] Provider actif : %s (%s)\n",
+                configProv.isEmpty() ? "INCONNU" : configProv.c_str(),
+                context ? context : "-");
+  Serial.printf("[VOICE] Provider effectif : %s\n",
+                effectiveProv.isEmpty() ? "INCONNU" : effectiveProv.c_str());
+  Serial.printf("[KEYS] Gemini disponible : %s\n", hasGeminiKey_ ? "oui" : "non");
+  Serial.printf("[KEYS] OpenAI disponible : %s\n", hasOpenAiKey_ ? "oui" : "non");
+  Serial.printf("[SESSION] Etat : %s (ready=%s, reconnecting=%s)\n",
+                getSessionStateString().c_str(),
+                (initialized_ && voice_.isReady()) ? "oui" : "non",
+                isReconnecting() ? "oui" : "non");
 }
 
 }  // namespace vkstudio

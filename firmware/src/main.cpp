@@ -81,6 +81,10 @@ void setup() {
   events.onLatencyRecorded = [](int32_t latencyMs) {
     g_diagnostics.recordLatencyMs(latencyMs);
   };
+  events.onConfigSynced = [](const vkstudio::StudioConfig& syncedCfg) {
+    // Synchronisation RAM uniquement (aucune écriture NVS automatique)
+    g_configManager.setActiveConfig(syncedCfg);
+  };
 
   g_voiceController.begin(g_configManager.getActiveConfig(),
                           WIFI_SSID,
@@ -89,6 +93,8 @@ void setup() {
                           OPENAI_API_KEY,
                           std::move(events));
 
+  // Garantit la synchronisation RAM après éventuel fournisseur de remplacement au démarrage
+  g_configManager.setActiveConfig(g_voiceController.getActiveConfig());
   g_displayUi.update(g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig()));
 }
 
