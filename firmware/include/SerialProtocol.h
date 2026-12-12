@@ -1,0 +1,36 @@
+#pragma once
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <functional>
+#include "AppConfig.h"
+#include "ConfigManager.h"
+#include "Diagnostics.h"
+#include "VoiceController.h"
+
+namespace vkstudio {
+
+class SerialProtocol {
+ public:
+  void begin(ConfigManager* configManager,
+             VoiceController* voiceController,
+             Diagnostics* diagnostics);
+
+  void poll();
+  void emitEvent(const char* eventName, std::function<void(JsonObject)> fillData);
+
+ private:
+  void processLine(const String& line);
+  void sendJson(const JsonDocument& doc);
+  void sendOk(uint32_t id, const char* cmd, std::function<void(JsonObject)> fillData = nullptr);
+  void sendError(uint32_t id, const char* cmd, const char* errorCode, const String& message);
+
+  ConfigManager* configManager_ = nullptr;
+  VoiceController* voiceController_ = nullptr;
+  Diagnostics* diagnostics_ = nullptr;
+
+  String rxBuffer_;
+  bool discardUntilNewline_ = false;
+};
+
+}  // namespace vkstudio

@@ -1,0 +1,20 @@
+# Secrets (NE JAMAIS VERSIONNER)
+firmware/include/secrets.h
+*.env
+.env*
+
+# PlatformIO
+firmware/.pio/
+.pio/
+.vscode/.browse.c_cpp.db*
+.vscode/ipch
+
+# Node.js
+node_modules/
+npm-debug.log*
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

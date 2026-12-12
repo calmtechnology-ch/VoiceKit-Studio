@@ -1,0 +1,282 @@
+/**
+ * Gestion du schéma de configuration v1, validation stricte, construction
+ * des instructions finales et suivi des 3 états (draft / applied / saved).
+ */
+
+export const CONFIG_SCHEMA_VERSION = 1;
+export const MAX_SYSTEM_PROMPT_LENGTH = 1500;
+
+export const SUPPORTED_LANGUAGES = [
+  { code: 'fr-FR', label: 'Français (France)' },
+  { code: 'fr-CH', label: 'Français (Suisse)' },
+  { code: 'en-US', label: 'Anglais (États-Unis)' },
+  { code: 'en-GB', label: 'Anglais (Royaume-Uni)' },
+  { code: 'de-DE', label: 'Allemand' },
+  { code: 'it-IT', label: 'Italien' },
+  { code: 'es-ES', label: 'Espagnol' },
+];
+
+export const DEFAULT_VOICE_CATALOG = {
+  gemini: [
+    { id: 'Aoede', gender: 'feminine', description: 'Voix féminine fluide et expressive', provider: 'gemini' },
+    { id: 'Kore', gender: 'feminine', description: 'Voix féminine claire et chaleureuse', provider: 'gemini' },
+    { id: 'Leda', gender: 'feminine', description: 'Voix féminine douce et posée', provider: 'gemini' },
+    { id: 'Autonoe', gender: 'feminine', description: 'Voix féminine lumineuse et naturelle', provider: 'gemini' },
+    { id: 'Puck', gender: 'masculine', description: 'Voix masculine vive et dynamique', provider: 'gemini' },
+    { id: 'Charon', gender: 'masculine', description: 'Voix masculine grave et assurée', provider: 'gemini' },
+    { id: 'Fenrir', gender: 'masculine', description: 'Voix masculine profonde et directe', provider: 'gemini' },
+    { id: 'Orus', gender: 'masculine', description: 'Voix masculine calme et structurée', provider: 'gemini' },
+    { id: 'Zephyr', gender: 'neutral', description: 'Voix neutre légère et équilibrée', provider: 'gemini' },
+    { id: 'Umbriel', gender: 'neutral', description: 'Voix neutre posée et sobre', provider: 'gemini' },
+  ],
+  openai: [
+    { id: 'alloy', gender: 'neutral', description: 'Voix neutre polyvalente et équilibrée', provider: 'openai' },
+    { id: 'ash', gender: 'masculine', description: 'Voix masculine chaleureuse et claire', provider: 'openai' },
+    { id: 'ballad', gender: 'neutral', description: 'Voix neutre mélodieuse et expressive', provider: 'openai' },
+    { id: 'coral', gender: 'feminine', description: 'Voix féminine naturelle et engageante', provider: 'openai' },
+    { id: 'echo', gender: 'masculine', description: 'Voix masculine douce et calme', provider: 'openai' },
+    { id: 'sage', gender: 'feminine', description: 'Voix féminine posée et pédagogique', provider: 'openai' },
+    { id: 'shimmer', gender: 'feminine', description: 'Voix féminine claire et lumineuse', provider: 'openai' },
+    { id: 'verse', gender: 'masculine', description: 'Voix masculine dynamique et expressive', provider: 'openai' },
+    { id: 'marin', gender: 'feminine', description: 'Voix féminine naturelle et moderne', provider: 'openai' },
+    { id: 'cedar', gender: 'masculine', description: 'Voix masculine stable et chaleureuse', provider: 'openai' },
+  ],
+};
+
+export const RECOMMENDED_MIC_CONFIG = Object.freeze({
+  speechThresholdFloorRms: 380,
+  minSpeechDurationMs: 250,
+  minCaptureDurationMs: 350,
+  minConsecutiveSpeechMs: 120,
+  maxRecordDurationMs: 15000,
+  silenceValidationMs: 1200,
+});
+
+const FORBIDDEN_SECRET_KEYS = [
+  'apiKey',
+  'geminiApiKey',
+  'openAiApiKey',
+  'openaiApiKey',
+  'wifiPassword',
+  'password',
+  'secret',
+  'token',
+];
+
+export function cloneConfig(cfg) {
+  return JSON.parse(JSON.stringify(cfg));
+}
+
+export function createDefaultConfig() {
+  return {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
+    profileName: 'Oscar',
+    assistantName: 'Oscar',
+    role: 'Assistant personnel francophone',
+    provider: 'gemini',
+    language: 'fr-CH',
+    voice: 'Kore',
+    style: 'natural',
+    tone: 'warm',
+    accent: '',
+    responseLength: 'short',
+    volume: 65,
+    muted: false,
+    interaction: 'ptt',
+    systemPrompt:
+      "Tu t'appelles Oscar.\nTu es un assistant personnel francophone.\nTu réponds avec bienveillance et simplicité.\nTu utilises des phrases courtes.\nTu limites tes réponses à trois phrases.\nTu demandes une précision si la question est ambiguë.",
+    mic: { ...RECOMMENDED_MIC_CONFIG },
+  };
+}
+
+export function getDefaultVoiceForProvider(provider) {
+  return provider === 'openai' ? 'alloy' : 'Kore';
+}
+
+export function isVoiceCompatible(provider, voice, catalog = DEFAULT_VOICE_CATALOG) {
+  const list = catalog[provider];
+  if (!Array.isArray(list)) return false;
+  return list.some((v) => v.id === voice);
+}
+
+export function hasSecretFields(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  for (const key of Object.keys(obj)) {
+    const lower = key.toLowerCase();
+    if (
+      FORBIDDEN_SECRET_KEYS.some((k) => k.toLowerCase() === lower) ||
+      lower.includes('apikey') ||
+      lower.includes('password') ||
+      lower.includes('secret')
+    ) {
+      return true;
+    }
+    if (obj[key] && typeof obj[key] === 'object' && hasSecretFields(obj[key])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function stripSecretsAndUnknownFields(raw) {
+  const base = createDefaultConfig();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const provider = raw.provider === 'openai' ? 'openai' : 'gemini';
+  const voice =
+    typeof raw.voice === 'string' && isVoiceCompatible(provider, raw.voice)
+      ? raw.voice
+      : getDefaultVoiceForProvider(provider);
+
+  const micRaw = raw.mic && typeof raw.mic === 'object' ? raw.mic : {};
+
+  return {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
+    profileName: typeof raw.profileName === 'string' ? raw.profileName.trim().slice(0, 64) : base.profileName,
+    assistantName: typeof raw.assistantName === 'string' ? raw.assistantName.trim().slice(0, 64) : base.assistantName,
+    role: typeof raw.role === 'string' ? raw.role.trim().slice(0, 128) : base.role,
+    provider,
+    language: typeof raw.language === 'string' ? raw.language.trim() : base.language,
+    voice,
+    style: typeof raw.style === 'string' ? raw.style.trim().toLowerCase() : base.style,
+    tone: raw.tone === 'friendly' ? 'warm' : typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : base.tone,
+    accent: typeof raw.accent === 'string' ? raw.accent.trim().slice(0, 64) : '',
+    responseLength: typeof raw.responseLength === 'string' ? raw.responseLength.trim().toLowerCase() : base.responseLength,
+    volume: Number.isFinite(Number(raw.volume)) ? Math.round(Number(raw.volume)) : base.volume,
+    muted: Boolean(raw.muted),
+    interaction: typeof raw.interaction === 'string' ? raw.interaction.trim().toLowerCase() : 'ptt',
+    systemPrompt: typeof raw.systemPrompt === 'string' ? raw.systemPrompt.trim() : base.systemPrompt,
+    mic: {
+      speechThresholdFloorRms: Number.isFinite(Number(micRaw.speechThresholdFloorRms))
+        ? Math.round(Number(micRaw.speechThresholdFloorRms))
+        : base.mic.speechThresholdFloorRms,
+      minSpeechDurationMs: Number.isFinite(Number(micRaw.minSpeechDurationMs))
+        ? Math.round(Number(micRaw.minSpeechDurationMs))
+        : base.mic.minSpeechDurationMs,
+      minCaptureDurationMs: Number.isFinite(Number(micRaw.minCaptureDurationMs))
+        ? Math.round(Number(micRaw.minCaptureDurationMs))
+        : base.mic.minCaptureDurationMs,
+      minConsecutiveSpeechMs: Number.isFinite(Number(micRaw.minConsecutiveSpeechMs))
+        ? Math.round(Number(micRaw.minConsecutiveSpeechMs))
+        : base.mic.minConsecutiveSpeechMs,
+      maxRecordDurationMs: Number.isFinite(Number(micRaw.maxRecordDurationMs))
+        ? Math.round(Number(micRaw.maxRecordDurationMs))
+        : base.mic.maxRecordDurationMs,
+      silenceValidationMs: Number.isFinite(Number(micRaw.silenceValidationMs))
+        ? Math.round(Number(micRaw.silenceValidationMs))
+        : base.mic.silenceValidationMs,
+    },
+  };
+}
+
+export function validateConfig(cfg, catalog = DEFAULT_VOICE_CATALOG) {
+  const errors = [];
+  if (!cfg || typeof cfg !== 'object') {
+    return { valid: false, errors: ['Configuration invalide.'] };
+  }
+  if (hasSecretFields(cfg)) {
+    errors.push('La configuration ne doit contenir aucun secret ou clé API.');
+  }
+  if (cfg.schemaVersion !== CONFIG_SCHEMA_VERSION) {
+    errors.push(`Version de schéma non supportée (${cfg.schemaVersion}).`);
+  }
+  if (typeof cfg.profileName !== 'string' || !cfg.profileName.trim() || cfg.profileName.length > 64) {
+    errors.push('Nom de profil invalide (1 à 64 caractères).');
+  }
+  if (typeof cfg.assistantName !== 'string' || !cfg.assistantName.trim() || cfg.assistantName.length > 64) {
+    errors.push("Nom d'assistant invalide (1 à 64 caractères).");
+  }
+  if (cfg.provider !== 'gemini' && cfg.provider !== 'openai') {
+    errors.push('Fournisseur invalide (gemini ou openai attendu).');
+  }
+  if (!SUPPORTED_LANGUAGES.some((l) => l.code === cfg.language)) {
+    errors.push(`Langue non supportée (${cfg.language}).`);
+  }
+  if (!isVoiceCompatible(cfg.provider, cfg.voice, catalog)) {
+    errors.push(`Voix « ${cfg.voice} » incompatible avec ${cfg.provider}.`);
+  }
+  if (!['natural', 'professional', 'expressive', 'narrative'].includes(cfg.style)) {
+    errors.push('Style vocal invalide.');
+  }
+  if (!['neutral', 'calm', 'warm', 'cheerful', 'serious'].includes(cfg.tone)) {
+    errors.push('Ton vocal invalide.');
+  }
+  if (!['short', 'medium', 'detailed'].includes(cfg.responseLength)) {
+    errors.push('Longueur de réponse invalide.');
+  }
+  if (cfg.interaction !== 'ptt') {
+    errors.push('Seul le mode Push-to-Talk (ptt) est supporté dans la v0.1.0.');
+  }
+  if (!Number.isInteger(cfg.volume) || cfg.volume < 0 || cfg.volume > 100) {
+    errors.push('Volume hors limites (0 à 100 %).');
+  }
+  if (typeof cfg.systemPrompt !== 'string' || cfg.systemPrompt.length > MAX_SYSTEM_PROMPT_LENGTH) {
+    errors.push(`Instructions système trop longues (max ${MAX_SYSTEM_PROMPT_LENGTH} caractères).`);
+  }
+
+  const mic = cfg.mic || {};
+  const checkRange = (val, min, max, label) => {
+    if (!Number.isInteger(val) || val < min || val > max) {
+      errors.push(`${label} hors limites (${min}..${max}).`);
+    }
+  };
+  checkRange(mic.speechThresholdFloorRms, 100, 2500, 'Seuil RMS');
+  checkRange(mic.minSpeechDurationMs, 100, 2000, 'Durée minimale de parole');
+  checkRange(mic.minCaptureDurationMs, 150, 2000, 'Durée minimale de capture');
+  checkRange(mic.minConsecutiveSpeechMs, 60, 1000, 'Segment continu de parole');
+  checkRange(mic.maxRecordDurationMs, 3000, 30000, "Durée maximale d'enregistrement");
+  checkRange(mic.silenceValidationMs, 400, 4000, 'Durée de silence');
+
+  return { valid: errors.length === 0, errors };
+}
+
+export function configsEqual(a, b) {
+  if (!a || !b) return false;
+  return JSON.stringify(stripSecretsAndUnknownFields(a)) === JSON.stringify(stripSecretsAndUnknownFields(b));
+}
+
+/**
+ * Calcule l'état de synchronisation visible :
+ * - 'unsynced' : non connecté ou jamais synchronisé
+ * - 'modified' : draft != applied
+ * - 'applied'  : draft == applied mais applied != saved
+ * - 'saved'    : draft == applied == saved
+ */
+export function computeSyncStatus({ connected, draftConfig, appliedConfig, savedConfig }) {
+  if (!connected || !appliedConfig) {
+    return 'unsynced';
+  }
+  if (!configsEqual(draftConfig, appliedConfig)) {
+    return 'modified';
+  }
+  if (savedConfig && configsEqual(appliedConfig, savedConfig)) {
+    return 'saved';
+  }
+  return 'applied';
+}
+
+export function buildEffectivePromptPreview(cfg) {
+  let base = (cfg.systemPrompt || '').trim();
+  if (!base) {
+    base = `Tu t'appelles ${cfg.assistantName || 'Assistant'}.`;
+    if (cfg.role) base += ` Ton rôle : ${cfg.role}.`;
+  }
+  if (cfg.responseLength === 'short') {
+    base += ' Garde tes réponses brèves (1 à 3 phrases).';
+  } else if (cfg.responseLength === 'medium') {
+    base += ' Réponds de façon claire et structurée en un court paragraphe.';
+  } else if (cfg.responseLength === 'detailed') {
+    base += ' Donne des explications détaillées et pédagogiques.';
+  }
+
+  const directives = [
+    `Langue : ${cfg.language}`,
+    `Style : ${cfg.style}`,
+    `Ton : ${cfg.tone}`,
+    cfg.accent ? `Accent : ${cfg.accent}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return `${base}\n\n[Directives vocales VoiceKit] ${directives}`;
+}
