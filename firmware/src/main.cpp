@@ -23,11 +23,19 @@
 #endif
 
 #ifndef GEMINI_API_KEY
+#ifdef GEMINI_KEY
+#define GEMINI_API_KEY GEMINI_KEY
+#else
 #define GEMINI_API_KEY ""
+#endif
 #endif
 
 #ifndef OPENAI_API_KEY
+#ifdef OPENAI_KEY
+#define OPENAI_API_KEY OPENAI_KEY
+#else
 #define OPENAI_API_KEY ""
+#endif
 #endif
 
 namespace {
