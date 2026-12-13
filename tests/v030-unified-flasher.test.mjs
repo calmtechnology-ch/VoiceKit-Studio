@@ -81,7 +81,7 @@ test('v0.3.0 — Suppression complète des dépendances au mode Expert et au bou
   assert.equal(html.includes('mode-btn-expert'), false);
   assert.equal(html.includes('simple-btn-try'), false);
   assert.equal(html.includes('style.css'), false);
-  assert.match(html, /id="btn-advanced-settings"/);
+  assert.match(html, /id="view-device"/);
   assert.match(html, /id="firmware-dialog"/);
 
   const appJs = fs.readFileSync(path.resolve('public/js/app.js'), 'utf8');

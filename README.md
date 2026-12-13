@@ -1,4 +1,4 @@
-# VoiceKit Studio v0.5.0.1 — Corrective UI & USB Stability
+# VoiceKit Studio v0.5.1 — Interface unifiée
 
 **VoiceKit Studio** transforme votre **M5Stack CoreS3** en assistant vocal autonome en quelques minutes, sans connaissances en programmation ni manipulation technique.
 
@@ -22,7 +22,7 @@
 4. Laissez-vous guider :
    - Si VoiceKit n'est pas encore installé, l'application propose son installation en un clic.
    - Si le Wi-Fi ou votre service IA manque, une page unique vous guide étape par étape.
-   - Si votre CoreS3 est déjà configuré, vous arrivez directement dans le **Studio**.
+   - Si votre CoreS3 est déjà configuré, vous arrivez directement dans **Mon assistant**, avec un accès intégré à **Mon CoreS3** dans l'en-tête.
 
 ---
 
@@ -37,7 +37,8 @@
 
 ## Documentation utilisateur
 
-- [docs/QUICK_TEST_V0501.md](docs/QUICK_TEST_V0501.md) — Vérification rapide sur votre CoreS3 (v0.5.0.1)
+- [docs/QUICK_TEST_V051.md](docs/QUICK_TEST_V051.md) — Vérification rapide sur votre CoreS3 (v0.5.1)
+- [docs/V051_IMPLEMENTATION_REPORT.md](docs/V051_IMPLEMENTATION_REPORT.md) — Rapport d'implémentation v0.5.1
 - [docs/FIRST_SETUP.md](docs/FIRST_SETUP.md) — Guide de première utilisation pas à pas
 - [docs/CREDENTIALS_SECURITY.md](docs/CREDENTIALS_SECURITY.md) — Protection de vos identifiants Wi-Fi et clés API
 - [docs/CONFIG_SYNCHRONIZATION.md](docs/CONFIG_SYNCHRONIZATION.md) — Synchronisation PC ↔ CoreS3
@@ -54,15 +55,13 @@
 ### Commandes développeur
 
 ```powershell
-npm test                       # Exécuter les tests unitaires Node.js (58 tests)
-npm run test:e2e               # Exécuter les tests navigateur Playwright/Chromium (transport série simulé)
+npm test                       # Exécuter les tests unitaires Node.js (61 tests)
+npm run test:e2e               # Exécuter les tests navigateur Playwright/Chromium (13 tests)
 npm run firmware:build:generic # Compiler le paquet firmware générique sans secrets
 npm run firmware:build         # Compiler un paquet personnel local (exclu de Git)
 ```
 
-> **Correspondance de version SemVer :** La version Web `v0.5.0.1` est déclarée en SemVer valide `0.5.0+1` dans `package.json`.
->
-> **Compatibilité firmware :** VoiceKit Studio `v0.5.0.1` fonctionne directement avec le firmware `v0.4.0` (protocole NDJSON v1, `VoiceKit v0.6.7.2`). **Aucun reflashage ni réinitialisation du CoreS3 n'est requis.**
+> **Compatibilité firmware :** VoiceKit Studio `v0.5.1` fonctionne directement avec le firmware `v0.4.0` (protocole NDJSON v1, `VoiceKit v0.6.7.2`). **Aucun reflashage ni réinitialisation du CoreS3 n'est requis.**
 
 ---
 

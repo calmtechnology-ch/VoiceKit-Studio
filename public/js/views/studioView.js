@@ -1,13 +1,11 @@
 /**
- * Vue Studio — VoiceKit Studio v0.5.0.
+ * Vue « Mon assistant » — VoiceKit Studio v0.5.1.
  *
- * Identité de VoiceKit Studio :
+ * - Disposition équilibrée en deux colonnes sur ordinateur (~60 % phrases / ~40 % CoreS3 + PARLER)
  * - Phrases interactives épurées sur un seul écran (aucun onglet technique)
- * - Clic sur un mot coloré -> contrôle approprié (Nom, Fournisseur, Langue, Voix, Volume, Ton, Concision, Instructions)
- * - Prévisualisation réelle de la voix sur le CoreS3 (icône haut-parleur)
- * - Bouton principal [ PARLER ] / [ TERMINER ] / [ ANNULER ] / [ STOP ] comme élément visuel central
- * - Représentation compacte du CoreS3 synchronisée avec l'état réel
- * - Sauvegarde automatique discrète (aucun bouton Appliquer / Enregistrer / Restaurer)
+ * - Représentation graphique sobre et fidèle du M5Stack CoreS3 (écran 4:3, boîtier sombre, SVG local)
+ * - Bouton principal [ PARLER ] / [ TERMINER ] / [ ANNULER ] / [ STOP ] sous le CoreS3
+ * - Sauvegarde automatique discrète sous les phrases interactives
  * - Bandeau CAS E ciblé en cas de problème réseau ou de service temporaire
  */
 
@@ -26,7 +24,8 @@ import { LENGTH_OPTIONS, TONE_OPTIONS } from '../simple/sentenceDefinitions.js';
 import { renderSentence } from '../simple/sentenceRenderer.js';
 import { DETECTION_CASES } from './viewRouter.js';
 
-const DEVICE_WAVE_HEIGHTS = [7, 14, 24, 12, 30, 36, 18, 11, 26, 16, 9];
+const DEVICE_WAVE_HEIGHTS = [9, 18, 30, 15, 38, 44, 24, 14, 34, 20, 11];
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const LENGTH_ADJECTIVES = Object.freeze({
   short: 'concis',
@@ -39,6 +38,54 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined && text !== null) node.textContent = String(text);
   return node;
+}
+
+function createCoreS3BezelSvg() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 280 216');
+  svg.setAttribute('class', 'vk-cores3-frame-svg');
+  svg.setAttribute('aria-hidden', 'true');
+
+  // Boîtier externe sobre
+  const outer = document.createElementNS(SVG_NS, 'rect');
+  outer.setAttribute('x', '2');
+  outer.setAttribute('y', '2');
+  outer.setAttribute('width', '276');
+  outer.setAttribute('height', '212');
+  outer.setAttribute('rx', '20');
+  outer.setAttribute('fill', 'none');
+  outer.setAttribute('stroke', 'rgba(255,255,255,0.14)');
+  outer.setAttribute('stroke-width', '1.5');
+  svg.appendChild(outer);
+
+  // Capteur caméra / proximité discret en haut du cadre (fidèle au CoreS3 réel)
+  const camOuter = document.createElementNS(SVG_NS, 'circle');
+  camOuter.setAttribute('cx', '140');
+  camOuter.setAttribute('cy', '12');
+  camOuter.setAttribute('r', '3.6');
+  camOuter.setAttribute('fill', '#070c0f');
+  camOuter.setAttribute('stroke', 'rgba(255,255,255,0.2)');
+  camOuter.setAttribute('stroke-width', '1');
+  svg.appendChild(camOuter);
+
+  const camLens = document.createElementNS(SVG_NS, 'circle');
+  camLens.setAttribute('cx', '140');
+  camLens.setAttribute('cy', '12');
+  camLens.setAttribute('r', '1.3');
+  camLens.setAttribute('fill', '#2a4a52');
+  svg.appendChild(camLens);
+
+  // Deux micro-orifices discrets de part et d'autre (double micro ES7210)
+  for (const cx of [118, 162]) {
+    const mic = document.createElementNS(SVG_NS, 'circle');
+    mic.setAttribute('cx', String(cx));
+    mic.setAttribute('cy', '12');
+    mic.setAttribute('r', '1.2');
+    mic.setAttribute('fill', 'rgba(255,255,255,0.2)');
+    svg.appendChild(mic);
+  }
+
+  return svg;
 }
 
 export function getStudioSentenceTokens() {
@@ -165,7 +212,6 @@ export function createStudioView({ container, fieldEditor, actions }) {
   let deviceBtnEl = null;
   let deviceWaveEl = null;
   let deviceModeEl = null;
-  let deviceScreenEl = null;
   let deviceMeterEl = null;
   let issueBannerEl = null;
 
@@ -179,50 +225,59 @@ export function createStudioView({ container, fieldEditor, actions }) {
     issueBannerEl = el('div', 'vk-studio-issue');
     issueBannerEl.hidden = true;
 
-    const phraseCard = el('section', 'vk-studio-sentences');
-    phraseCard.setAttribute('aria-label', 'Personnalisation de votre assistant');
+    const columns = el('div', 'vk-studio-columns');
+
+    // Colonne gauche (~60 %) : phrases interactives + confirmation discrète de sauvegarde
+    const leftCol = el('section', 'vk-studio-left');
+    leftCol.setAttribute('aria-label', 'Personnalisation de votre assistant');
+
     phraseEl = el('div', 'vk-phrase vk-studio-phrase');
     phraseEl.id = 'studio-phrase';
-    phraseCard.appendChild(phraseEl);
-
-    const talkZone = el('section', 'vk-studio-talk');
-    talkZone.setAttribute('aria-label', 'Conversation vocale');
-
-    const talkCenter = el('div', 'vk-studio-talk-center');
-    voiceBtnEl = el('button', 'vk-voice-btn vk-voice-btn-hero', 'PARLER');
-    voiceBtnEl.type = 'button';
-    voiceBtnEl.id = 'studio-voice-btn';
-    voiceBtnEl.addEventListener('click', () => actions.triggerVoiceButton());
-
-    voiceStatusEl = el('p', 'vk-studio-voice-status', 'Prêt');
-    voiceStatusEl.id = 'studio-voice-status';
-    voiceStatusEl.setAttribute('aria-live', 'polite');
 
     autoSaveEl = el('div', 'vk-autosave-status');
     autoSaveEl.id = 'studio-autosave-status';
     autoSaveEl.setAttribute('role', 'status');
     autoSaveEl.setAttribute('aria-live', 'polite');
 
-    talkCenter.append(voiceBtnEl, voiceStatusEl, autoSaveEl);
+    leftCol.append(phraseEl, autoSaveEl);
 
-    // Représentation compacte du CoreS3
-    deviceBtnEl = el('button', 'vk-device vk-device-compact');
+    // Colonne droite (~40 %) : CoreS3 fidèle 4:3 + bouton PARLER dessous
+    const rightCol = el('section', 'vk-studio-right');
+    rightCol.setAttribute('aria-label', 'Conversation vocale');
+
+    deviceBtnEl = el('button', 'vk-cores3-shell');
     deviceBtnEl.type = 'button';
     deviceBtnEl.id = 'studio-device';
     deviceBtnEl.addEventListener('click', () => actions.triggerVoiceButton());
 
-    deviceModeEl = el('small', null, 'Gemini · Kore');
-    deviceWaveEl = el('span', 'vk-wave');
+    const bezelSvg = createCoreS3BezelSvg();
+    const screen = el('div', 'vk-cores3-screen');
+
+    deviceModeEl = el('span', 'vk-cores3-meta', 'Gemini · Kore');
+    deviceWaveEl = el('span', 'vk-wave vk-cores3-wave');
     deviceWaveEl.setAttribute('aria-hidden', 'true');
-    deviceScreenEl = el('strong', 'vk-device-screen', 'Prêt');
-    const meterWrap = el('span', 'vk-device-meter');
+
+    voiceStatusEl = el('strong', 'vk-cores3-state', 'Prêt');
+    voiceStatusEl.id = 'studio-voice-status';
+    voiceStatusEl.setAttribute('aria-live', 'polite');
+
+    const meterWrap = el('span', 'vk-device-meter vk-cores3-meter');
     meterWrap.setAttribute('aria-hidden', 'true');
     deviceMeterEl = el('span', 'vk-device-meter-bar');
     meterWrap.appendChild(deviceMeterEl);
-    deviceBtnEl.append(deviceModeEl, deviceWaveEl, deviceScreenEl, meterWrap);
 
-    talkZone.append(talkCenter, deviceBtnEl);
-    layout.append(issueBannerEl, phraseCard, talkZone);
+    screen.append(deviceModeEl, deviceWaveEl, voiceStatusEl, meterWrap);
+    deviceBtnEl.append(bezelSvg, screen);
+
+    voiceBtnEl = el('button', 'vk-voice-btn vk-voice-btn-hero', '🎙 PARLER');
+    voiceBtnEl.type = 'button';
+    voiceBtnEl.id = 'studio-voice-btn';
+    voiceBtnEl.addEventListener('click', () => actions.triggerVoiceButton());
+
+    rightCol.append(deviceBtnEl, voiceBtnEl);
+
+    columns.append(leftCol, rightCol);
+    layout.append(issueBannerEl, columns);
     container.appendChild(layout);
   }
 
@@ -307,7 +362,7 @@ export function createStudioView({ container, fieldEditor, actions }) {
     actBtn.type = 'button';
     actBtn.addEventListener('click', () => {
       if (isWifi) {
-        actions.openAdvancedSection('connection');
+        actions.openWifiEditor();
       } else {
         actions.refreshFromDevice();
       }
@@ -364,16 +419,18 @@ export function createStudioView({ container, fieldEditor, actions }) {
       }
     }
 
-    // Aperçu compact du CoreS3
+    // Représentation graphique du CoreS3
     const isLiveWave =
       state.voicePreviewPhase === 'speaking' ||
       ds?.state === 'LISTENING' ||
       ds?.state === 'SPEAKING' ||
       Boolean(ds?.audioPlaying);
+    const isThinking = ds?.state === 'PROCESSING';
     const isError = ds?.state === 'ERROR';
 
     if (deviceBtnEl) {
       deviceBtnEl.classList.toggle('is-live', isLiveWave);
+      deviceBtnEl.classList.toggle('is-thinking', isThinking);
       deviceBtnEl.classList.toggle('is-error', isError);
       deviceBtnEl.classList.toggle('is-offline', !connected);
       deviceBtnEl.disabled = !btnSpec.enabled;
@@ -386,9 +443,6 @@ export function createStudioView({ container, fieldEditor, actions }) {
       const prov = formatProviderName(normalizeProvider(ds?.provider) || state.draftConfig.provider);
       const voice = formatVoiceDisplayName(ds?.voice || state.draftConfig.voice);
       deviceModeEl.textContent = `${prov} · ${voice}`;
-    }
-    if (deviceScreenEl) {
-      deviceScreenEl.textContent = friendlyVoiceLabel;
     }
     if (deviceMeterEl) {
       const rmsPct = connected && ds ? Math.min(100, Math.round(((ds.micLevelRms || 0) / 8000) * 100)) : 0;

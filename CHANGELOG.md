@@ -1,5 +1,29 @@
 # Changelog — VoiceKit-Studio
 
+## [0.5.1] - 2026-12-13
+
+### Unifié et amélioré (Interface unifiée)
+- **Nouvel en-tête à navigation intégrée (`public/index.html`, `public/js/app.js`, `public/js/views/viewRouter.js`)** :
+  - Navigation horizontale sobre centrée sur deux vues lorsque le CoreS3 est connecté et configuré : **Mon assistant** (vue par défaut) et **Mon CoreS3** (soulignement fin `#E1FF67`, sans boutons capsules ni roue dentée).
+  - Conservation d'un accès **Installation & récupération** dans l'en-tête lorsque le CoreS3 est déconnecté.
+  - Changement de vue purement visuel : n'interrompt pas la connexion USB, ne réinitialise aucun paramètre, ne déclenche aucune sauvegarde inutile, et n'est jamais forcé vers **Mon assistant** par un événement USB.
+  - Maintien du contrôle d'une conversation active depuis **Mon CoreS3** via une barre discrète dédiée (interruption **STOP** / **TERMINER** / **ANNULER**).
+- **Vue « Mon assistant » repensée en deux colonnes (`public/js/views/studioView.js`, `public/css/simple-mode.css`)** :
+  - Disposition équilibrée ~60 % (phrases interactives + statut discret de sauvegarde automatique) / ~40 % (représentation fidèle du CoreS3 4:3 en HTML/CSS/SVG local + bouton principal **🎙 PARLER** dessous).
+  - Suppression du grand panneau horizontal sous les phrases et adoucissement des soulignements pointillés des mots modifiables.
+- **Nouvelle page intégrée « Mon CoreS3 » (`public/js/views/deviceView.js`)** :
+  - Remplace entièrement la fenêtre modale « Paramètres avancés » et ses 5 onglets.
+  - Trois groupes principaux en phrases naturelles : **Connexions** (USB + *Déconnecter*, nom du réseau Wi-Fi cliquable, qualité de réception sans dBm), **Services IA** (OpenAI / Gemini avec identification discrète du fournisseur actif, ajout/modification/suppression sans jamais réafficher une clé ni basculer automatiquement le fournisseur), **Mes assistants** (profil actif distingué du nom de l'assistant, création, gestion, import/export, restauration).
+  - Éditeurs contextuels centrés qui préservent le focus et la saisie en cours lors des événements USB, avec reprise automatique après autorisation physique USB sur le CoreS3.
+  - Trois sections techniques repliables en accordéon, fermées par défaut : **Maintenance et mises à jour** (distinction claire entre Application Web `v0.5.1`, Firmware CoreS3 détecté et Bibliothèque VoiceKit), **Diagnostic** (sans mise à jour DOM inutile quand fermé) et **Réinitialisation** (explications des conséquences, confirmations explicites, rouge réservé à la réinitialisation complète).
+- **Tests automatisés, validation visuelle et documentation** :
+  - **61 / 61 tests unitaires PASS** (`npm test`), incluant `tests/v051-unified-interface.test.mjs`.
+  - **13 / 13 tests navigateur Playwright/Chromium PASS** (`npm run test:e2e`), incluant `tests/e2e/studio-v051.spec.mjs` et les captures visuelles obligatoires (`1366×768`, `1920×1080`, `2560×1440`).
+  - Ajout de `docs/QUICK_TEST_V051.md` (`QUICK-01`) et `docs/V051_IMPLEMENTATION_REPORT.md`.
+
+### Notes techniques
+- Firmware CoreS3 (`v0.4.0`), protocole USB NDJSON v1 et bibliothèque `VoiceKit v0.6.7.2` **non modifiés** : **aucun reflashage ni réinitialisation du CoreS3 requis**.
+
 ## [0.5.0.1] - 2026-12-13
 
 ### Corrigé (Corrective UI & USB Stability)

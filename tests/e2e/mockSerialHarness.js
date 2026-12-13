@@ -316,10 +316,52 @@ export function createMockSerialInitScript(options = {}) {
               emitEvent('wifi_scan_result', {
                 ok: true,
                 networks: [
-                  { ssid: 'Maison-24G', rssi: -48, open: false },
+                  { ssid: 'Box_W7-096603', rssi: -48, open: false },
+                  { ssid: 'Maison-24G', rssi: -52, open: false },
                   { ssid: 'Bureau-WiFi', rssi: -64, open: false },
                 ],
               });
+            }, 40);
+            return;
+          }
+
+          case 'configure_wifi': {
+            const ssid = String(data?.ssid || '').trim();
+            sendOk(id, 'configure_wifi', { started: true });
+            setTimeout(() => {
+              if (!portOpen) return;
+              config.setupStatus.wifiConfigured = true;
+              config.setupStatus.wifiConnected = true;
+              config.setupStatus.wifiSsid = ssid;
+              config.deviceStatus.wifiConfigured = true;
+              config.deviceStatus.wifiConnected = true;
+              config.deviceStatus.wifiSsid = ssid;
+              config.deviceStatus.rssiDbm = -50;
+              emitEvent('wifi_test_result', { ok: true, ssid });
+              emitEvent('wifi_changed', { connected: true, rssiDbm: -50 });
+            }, 40);
+            return;
+          }
+
+          case 'configure_provider': {
+            const prov = String(data?.provider || '').toLowerCase();
+            sendOk(id, 'configure_provider', { started: true });
+            setTimeout(() => {
+              if (!portOpen) return;
+              if (prov === 'gemini') {
+                config.setupStatus.geminiKeyAvailable = true;
+                config.deviceStatus.geminiKeyAvailable = true;
+                if (config.capabilities.providers?.gemini) {
+                  config.capabilities.providers.gemini.available = true;
+                }
+              } else if (prov === 'openai') {
+                config.setupStatus.openaiKeyAvailable = true;
+                config.deviceStatus.openaiKeyAvailable = true;
+                if (config.capabilities.providers?.openai) {
+                  config.capabilities.providers.openai.available = true;
+                }
+              }
+              emitEvent('provider_test_result', { ok: true, provider: prov });
             }, 40);
             return;
           }

@@ -361,8 +361,9 @@ test('v0.5.0 — Protection des identifiants, erreurs compréhensibles et absenc
   assert.match(html, /id="view-home"/);
   assert.match(html, /id="view-setup"/);
   assert.match(html, /id="view-studio"/);
-  assert.match(html, /id="btn-advanced-settings"/);
-  assert.match(html, /id="advanced-settings-dialog"/);
+  assert.match(html, /id="view-device"/);
+  assert.match(html, /id="header-nav"/);
+  assert.equal(html.includes('advanced-settings-dialog'), false, 'Ancienne fenêtre modale Paramètres avancés supprimée en v0.5.1');
 
   // Vérification sécurité de tous les nouveaux modules v0.5.0
   for (const rel of [
@@ -370,7 +371,7 @@ test('v0.5.0 — Protection des identifiants, erreurs compréhensibles et absenc
     'public/js/views/homeView.js',
     'public/js/views/setupView.js',
     'public/js/views/studioView.js',
-    'public/js/views/advancedSettingsDialog.js',
+    'public/js/views/deviceView.js',
     'public/js/errors/userMessages.js',
   ]) {
     const src = fs.readFileSync(path.resolve(rel), 'utf8');

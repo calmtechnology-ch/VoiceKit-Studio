@@ -73,9 +73,10 @@ test('TEST-A — Affichage complet du Studio après connexion à un CoreS3 confi
 
   await page.goto('/', { waitUntil: 'networkidle' });
 
-  // Sur l'accueil, les pastilles de statut et la pastille de mise à jour doivent être masquées
+  // Sur l'accueil, les pastilles de statut et la navigation principale doivent être masquées
   await expect(page.locator('#header-status-group')).toBeHidden();
-  await expect(page.locator('#btn-advanced-dot')).toBeHidden();
+  await expect(page.locator('#header-nav')).toBeHidden();
+  await expect(page.locator('#nav-device-update-dot')).toBeHidden();
 
   await page.click('#btn-home-connect');
   await expect(page.locator('#view-studio')).toBeVisible();

@@ -11,10 +11,13 @@
 
 import { compareVersions } from '../firmware/firmwareCatalog.js';
 
+export const APP_VERSION = '0.5.1';
+
 export const APP_VIEWS = Object.freeze({
   HOME: 'accueil',
   CONFIG: 'configuration',
   STUDIO: 'studio',
+  DEVICE: 'cores3',
 });
 
 export const DETECTION_CASES = Object.freeze({
@@ -256,13 +259,17 @@ export function resolveAppView(state = {}) {
     };
   }
 
+  // Vue choisie par l'utilisateur connecté et configuré : Mon assistant (par défaut) ou Mon CoreS3
+  const targetConnectedView =
+    state.connectedView === APP_VIEWS.DEVICE ? APP_VIEWS.DEVICE : APP_VIEWS.STUDIO;
+
   // CAS E : VoiceKit configuré mais problème réseau ou session temporaire
   const ds = state.deviceStatus;
   const hasWifiIssue = setupProgress.hasTemporaryNetworkIssue;
   const hasDeviceError = Boolean(ds && ds.state === 'ERROR');
   if (hasWifiIssue || hasDeviceError) {
     return {
-      view: APP_VIEWS.STUDIO,
+      view: targetConnectedView,
       detectionCase: DETECTION_CASES.CASE_E_CONNECTION_ISSUE,
       setupProgress,
       issue: hasWifiIssue
@@ -273,7 +280,7 @@ export function resolveAppView(state = {}) {
 
   // CAS D : VoiceKit installé et configuration complète
   return {
-    view: APP_VIEWS.STUDIO,
+    view: targetConnectedView,
     detectionCase: DETECTION_CASES.CASE_D_READY,
     setupProgress,
     issue: null,

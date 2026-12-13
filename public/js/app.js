@@ -37,7 +37,7 @@ import {
   mergeLocalChangesOntoRemote,
   pruneRevertedModifiedFields,
 } from './sync/configMerge.js';
-import { createAdvancedSettingsDialog } from './views/advancedSettingsDialog.js';
+import { createDeviceView } from './views/deviceView.js';
 import { createHomeView } from './views/homeView.js';
 import { createSetupView } from './views/setupView.js';
 import { createStudioView } from './views/studioView.js';
@@ -47,6 +47,7 @@ import {
   evaluateSetupProgress,
   resolveAppView,
 } from './views/viewRouter.js';
+import { getFriendlyVoiceStateLabel } from './errors/userMessages.js';
 import { createVoicePreviewController } from './voicePreview.js';
 
 const DEFAULT_TEST_PHRASE =
@@ -61,6 +62,7 @@ const state = {
   connectionError: null,
   deviceLoadState: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
   deviceLoadError: '',
+  connectedView: APP_VIEWS.STUDIO, // Vue choisie par l'utilisateur connecté ('studio' | 'cores3')
   flashingActive: false,
   firmwareUpdateAvailable: false,
   setupJustCompleted: false,
@@ -109,7 +111,7 @@ let toastTimer = null;
 let homeView = null;
 let setupView = null;
 let studioView = null;
-let advancedDialog = null;
+let deviceView = null;
 let fieldEditor = null;
 let firmwareDialogController = null;
 let conflictDialog = null;
@@ -160,9 +162,44 @@ function renderHeader(route) {
   ensureWaveBars(logoWave, LOGO_WAVE_HEIGHTS);
 
   const connected = state.connectionState === 'connected' && state.deviceLoadState === 'ready';
+  const showMainNav = route?.view === APP_VIEWS.STUDIO || route?.view === APP_VIEWS.DEVICE;
+
+  const navEl = document.getElementById('header-nav');
+  if (navEl) {
+    navEl.hidden = !showMainNav;
+  }
+
+  const navAssistant = document.getElementById('nav-assistant');
+  if (navAssistant) {
+    if (route?.view === APP_VIEWS.STUDIO) {
+      navAssistant.setAttribute('aria-current', 'page');
+    } else {
+      navAssistant.removeAttribute('aria-current');
+    }
+  }
+
+  const navDevice = document.getElementById('nav-device');
+  if (navDevice) {
+    if (route?.view === APP_VIEWS.DEVICE) {
+      navDevice.setAttribute('aria-current', 'page');
+    } else {
+      navDevice.removeAttribute('aria-current');
+    }
+  }
+
+  const updateDot = document.getElementById('nav-device-update-dot');
+  if (updateDot) {
+    updateDot.hidden = !state.firmwareUpdateAvailable;
+  }
+
   const statusGroup = document.getElementById('header-status-group');
   if (statusGroup) {
     statusGroup.hidden = !connected;
+  }
+
+  const headerFwBtn = document.getElementById('btn-header-firmware');
+  if (headerFwBtn) {
+    headerFwBtn.hidden = showMainNav;
   }
 
   const usbEl = document.getElementById('status-usb');
@@ -180,24 +217,68 @@ function renderHeader(route) {
     wifiEl.textContent = wifiOk ? 'Wi-Fi connecté' : 'Wi-Fi hors ligne';
     wifiEl.dataset.tone = wifiOk ? 'good' : 'warn';
   }
+}
 
-  const dotEl = document.getElementById('btn-advanced-dot');
-  if (dotEl) {
-    dotEl.hidden = !state.firmwareUpdateAvailable;
+function renderLiveBar(route) {
+  const barEl = document.getElementById('vk-live-bar');
+  if (!barEl) return;
+
+  const ds = state.deviceStatus;
+  const activeConversation =
+    state.connectionState === 'connected' &&
+    !state.flashingActive &&
+    (state.voicePreviewPhase !== 'idle' ||
+      ds?.state === 'LISTENING' ||
+      ds?.state === 'PROCESSING' ||
+      ds?.state === 'SPEAKING' ||
+      Boolean(ds?.audioPlaying));
+
+  if (route?.view !== APP_VIEWS.DEVICE || !activeConversation) {
+    barEl.hidden = true;
+    barEl.replaceChildren();
+    return;
   }
+
+  const spec = getContextualButtonSpec({
+    connected: true,
+    deviceStatus: ds,
+    voicePreviewPhase: state.voicePreviewPhase || 'idle',
+  });
+  const label = getFriendlyVoiceStateLabel(ds, state.voicePreviewPhase);
+
+  barEl.hidden = false;
+  barEl.replaceChildren();
+
+  const text = document.createElement('span');
+  text.className = 'vk-live-bar-text';
+  text.textContent = `Conversation en cours · ${label}`;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'live-bar-voice-btn';
+  btn.className = 'vk-voice-btn vk-btn-sm';
+  btn.dataset.tone = spec.tone;
+  btn.disabled = !spec.enabled;
+  btn.textContent = spec.label;
+  btn.addEventListener('click', () => handleTriggerVoiceButton());
+
+  barEl.append(text, btn);
 }
 
 function renderAll() {
   const route = resolveAppView(state);
   renderHeader(route);
+  renderLiveBar(route);
 
   const homeEl = document.getElementById('view-home');
   const setupEl = document.getElementById('view-setup');
   const studioEl = document.getElementById('view-studio');
+  const deviceEl = document.getElementById('view-device');
 
   if (homeEl) homeEl.hidden = route.view !== APP_VIEWS.HOME;
   if (setupEl) setupEl.hidden = route.view !== APP_VIEWS.CONFIG;
   if (studioEl) studioEl.hidden = route.view !== APP_VIEWS.STUDIO;
+  if (deviceEl) deviceEl.hidden = route.view !== APP_VIEWS.DEVICE;
 
   if (route.view === APP_VIEWS.HOME && homeView) {
     homeView.render(state, route);
@@ -205,18 +286,19 @@ function renderAll() {
     setupView.render(state, route);
   } else if (route.view === APP_VIEWS.STUDIO && studioView) {
     studioView.render(state, route);
-  }
-
-  if (advancedDialog) {
-    advancedDialog.refresh();
+  } else if (route.view === APP_VIEWS.DEVICE && deviceView) {
+    deviceView.render(state, route);
   }
 }
 
 function renderLiveOnly() {
   const route = resolveAppView(state);
   renderHeader(route);
+  renderLiveBar(route);
   if (route.view === APP_VIEWS.STUDIO && studioView) {
     studioView.renderLiveState(state, route);
+  } else if (route.view === APP_VIEWS.DEVICE && deviceView) {
+    deviceView.refreshDiagnosticsIfOpen(state);
   }
 }
 
@@ -235,6 +317,7 @@ const serial = createSerialClient({
       state.connectionError = null;
       state.deviceLoadState = 'loading';
       state.deviceLoadError = '';
+      state.connectedView = APP_VIEWS.STUDIO;
       if (portCoordinator.canUseStudio()) {
         portCoordinator.markStudioConnected();
       }
@@ -244,6 +327,7 @@ const serial = createSerialClient({
         state.syncState?.autoSavePhase === 'modifying' || state.syncState?.autoSavePhase === 'saving';
       state.deviceLoadState = 'idle';
       state.deviceLoadError = '';
+      state.connectedView = APP_VIEWS.STUDIO;
       state.deviceStatus = null;
       state.setupStatus = null;
       state.capabilities = null;
@@ -272,6 +356,7 @@ const serial = createSerialClient({
       configSync.resetOnDisconnect();
       voicePreview.cancel('CoreS3 déconnecté.');
       if (setupView) setupView.resetTransientForms();
+      if (deviceView) deviceView.resetOnDisconnect();
       if (hadUnsaved) {
         showToast(
           'warning',
@@ -366,7 +451,7 @@ const serial = createSerialClient({
         break;
       case 'diagnostics':
         state.diagnosticsManager.setMetrics(data);
-        if (advancedDialog) advancedDialog.refresh();
+        if (deviceView) deviceView.refreshDiagnosticsIfOpen(state);
         break;
       case 'error':
         state.diagnosticsManager.addLog('error', data.code || 'CoreS3', data.message || 'Erreur inconnue.');
@@ -378,8 +463,9 @@ const serial = createSerialClient({
       case 'setup_changed': {
         const prevAuth = Boolean(state.setupStatus?.usbSetupAuthorized);
         state.setupStatus = { ...(state.setupStatus || {}), ...data };
-        if (!prevAuth && state.setupStatus.usbSetupAuthorized && setupView) {
-          setupView.handleUsbAuthorizedResume();
+        if (!prevAuth && state.setupStatus.usbSetupAuthorized) {
+          if (setupView) setupView.handleUsbAuthorizedResume();
+          if (deviceView) deviceView.handleUsbAuthorizedResume();
         }
         renderAll();
         break;
@@ -1064,8 +1150,22 @@ async function openFirmwareDialogLazy() {
 }
 
 function bindGlobalEvents() {
-  document.getElementById('btn-advanced-settings')?.addEventListener('click', () => {
-    if (advancedDialog) advancedDialog.open('connection');
+  document.getElementById('nav-assistant')?.addEventListener('click', () => {
+    if (state.connectedView !== APP_VIEWS.STUDIO) {
+      state.connectedView = APP_VIEWS.STUDIO;
+      renderAll();
+    }
+  });
+
+  document.getElementById('nav-device')?.addEventListener('click', () => {
+    if (state.connectedView !== APP_VIEWS.DEVICE) {
+      state.connectedView = APP_VIEWS.DEVICE;
+      renderAll();
+    }
+  });
+
+  document.getElementById('btn-header-firmware')?.addEventListener('click', () => {
+    openFirmwareDialogLazy();
   });
 
   document.getElementById('hidden-import-input')?.addEventListener('change', async (e) => {
@@ -1134,7 +1234,11 @@ async function init() {
         }
       },
       refreshFromDevice: syncFromDevice,
-      openAdvancedSection: (sec) => advancedDialog?.open(sec),
+      openWifiEditor: () => {
+        state.connectedView = APP_VIEWS.DEVICE;
+        renderAll();
+        deviceView?.openWifiEditor();
+      },
       showNotice: (tone, msg) => showToast(tone, msg, 4500),
       replaceDraftConfig: (nextCfg) => {
         const check = validateConfig(nextCfg, state.voiceCatalog);
@@ -1171,8 +1275,9 @@ async function init() {
     },
   });
 
-  advancedDialog = createAdvancedSettingsDialog({
-    dialogEl: document.getElementById('advanced-settings-dialog'),
+  deviceView = createDeviceView({
+    container: document.getElementById('view-device'),
+    dialogEl: document.getElementById('device-action-dialog'),
     fieldEditor,
     getState: () => state,
     actions: {
