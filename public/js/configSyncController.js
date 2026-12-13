@@ -245,7 +245,7 @@ export function createConfigSyncController({
         return { ok: false, reason: 'STALE' };
       }
 
-      if (!resp || !resp.ok || !resp.data?.persisted) {
+      if (!resp || !resp.ok || resp.data?.persisted !== true) {
         const errMsg = resp?.message || "Échec de l'enregistrement sur le CoreS3.";
         setSyncState(phase, {
           autoSavePhase: 'error',

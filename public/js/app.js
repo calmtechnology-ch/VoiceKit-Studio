@@ -21,7 +21,7 @@ import {
   validateConfig,
 } from './configuration.js';
 import { createConfigSyncController } from './configSyncController.js';
-import { createDiagnosticsManager } from './diagnostics.js';
+import { createDiagnosticsManager, sanitizeLogText } from './diagnostics.js';
 import { compareVersions } from './firmware/firmwareCatalog.js';
 import { createFirmwareReleaseManager } from './firmware/firmwareReleaseManager.js';
 import { createSerialPortCoordinator } from './firmware/serialPortCoordinator.js';
@@ -59,6 +59,8 @@ const state = {
   webSerialSupported: true,
   connectionState: 'disconnected',
   connectionError: null,
+  deviceLoadState: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
+  deviceLoadError: '',
   flashingActive: false,
   firmwareUpdateAvailable: false,
   setupJustCompleted: false,
@@ -116,6 +118,7 @@ const releaseChecker = createFirmwareReleaseManager();
 let pendingWifiScanResolve = null;
 let pendingWifiTestResolve = null;
 let pendingProviderTestResolve = null;
+let voiceActionInFlight = false;
 
 function recordUserModification(prevConfig, nextConfig) {
   const changed = getChangedFieldKeys(prevConfig, nextConfig);
@@ -156,7 +159,7 @@ function renderHeader(route) {
   const logoWave = document.getElementById('simple-logo-wave');
   ensureWaveBars(logoWave, LOGO_WAVE_HEIGHTS);
 
-  const connected = state.connectionState === 'connected';
+  const connected = state.connectionState === 'connected' && state.deviceLoadState === 'ready';
   const statusGroup = document.getElementById('header-status-group');
   if (statusGroup) {
     statusGroup.hidden = !connected;
@@ -170,7 +173,10 @@ function renderHeader(route) {
 
   const wifiEl = document.getElementById('status-wifi');
   if (wifiEl && connected) {
-    const wifiOk = Boolean(state.deviceStatus?.wifiConnected);
+    const wifiOk =
+      route?.setupProgress !== null && route?.setupProgress !== undefined
+        ? Boolean(route.setupProgress.wifiConnected)
+        : Boolean(state.deviceStatus?.wifiConnected ?? state.setupStatus?.wifiConnected);
     wifiEl.textContent = wifiOk ? 'Wi-Fi connecté' : 'Wi-Fi hors ligne';
     wifiEl.dataset.tone = wifiOk ? 'good' : 'warn';
   }
@@ -210,7 +216,7 @@ function renderLiveOnly() {
   const route = resolveAppView(state);
   renderHeader(route);
   if (route.view === APP_VIEWS.STUDIO && studioView) {
-    studioView.renderLiveState(state);
+    studioView.renderLiveState(state, route);
   }
 }
 
@@ -227,6 +233,8 @@ const serial = createSerialClient({
     state.deviceInfo = deviceInfo;
     if (connectionState === 'connected') {
       state.connectionError = null;
+      state.deviceLoadState = 'loading';
+      state.deviceLoadError = '';
       if (portCoordinator.canUseStudio()) {
         portCoordinator.markStudioConnected();
       }
@@ -234,8 +242,11 @@ const serial = createSerialClient({
       portCoordinator.markStudioDisconnected();
       const hadUnsaved =
         state.syncState?.autoSavePhase === 'modifying' || state.syncState?.autoSavePhase === 'saving';
+      state.deviceLoadState = 'idle';
+      state.deviceLoadError = '';
       state.deviceStatus = null;
       state.setupStatus = null;
+      state.capabilities = null;
       state.appliedConfig = null;
       state.savedConfig = null;
       state.setupJustCompleted = false;
@@ -245,6 +256,7 @@ const serial = createSerialClient({
       state.wifiScanning = false;
       state.wifiTesting = false;
       state.providerTesting = null;
+      voiceActionInFlight = false;
       if (pendingWifiScanResolve) {
         pendingWifiScanResolve({ ok: false, message: 'CoreS3 déconnecté.' });
         pendingWifiScanResolve = null;
@@ -282,6 +294,11 @@ const serial = createSerialClient({
     state.diagnosticsManager.addLog('info', 'Sync', `Réponse tardive reçue pour ${info.cmd} (${info.durationMs} ms).`);
     configSync.notifyLateResponse(info);
   },
+  onCallbackError: ({ category, context, name, message, stack }) => {
+    const detail = sanitizeLogText(`${category} (${context}): ${name}: ${message}`);
+    const stackLine = stack ? sanitizeLogText(stack.split('\n').slice(0, 4).join(' | ')) : '';
+    state.diagnosticsManager.addLog('error', 'Interne', stackLine ? `${detail} — ${stackLine}` : detail);
+  },
   onEvent: (ev, data) => {
     switch (ev) {
       case 'status_changed': {
@@ -291,22 +308,30 @@ const serial = createSerialClient({
           ...data,
           ...(normalizedProv ? { provider: normalizedProv } : {}),
         };
+        if (state.setupStatus && typeof data.wifiConnected === 'boolean') {
+          state.setupStatus = { ...state.setupStatus, wifiConnected: data.wifiConnected };
+        }
         renderLiveOnly();
         break;
       }
-      case 'wifi_changed':
+      case 'wifi_changed': {
+        const wifiConnected = Boolean(data.connected);
         state.deviceStatus = {
           ...(state.deviceStatus || {}),
-          wifiConnected: Boolean(data.connected),
+          wifiConnected,
           rssiDbm: data.rssiDbm || 0,
         };
+        if (state.setupStatus) {
+          state.setupStatus = { ...state.setupStatus, wifiConnected };
+        }
         state.diagnosticsManager.addLog(
-          data.connected ? 'info' : 'warn',
+          wifiConnected ? 'info' : 'warn',
           'Wi-Fi',
-          data.connected ? `Wi-Fi connecté (${data.rssiDbm} dBm)` : 'Wi-Fi déconnecté'
+          wifiConnected ? `Wi-Fi connecté (${data.rssiDbm} dBm)` : 'Wi-Fi déconnecté'
         );
         renderAll();
         break;
+      }
       case 'session_changed': {
         const normalizedProv = normalizeProvider(data.provider);
         state.deviceStatus = {
@@ -345,6 +370,9 @@ const serial = createSerialClient({
         break;
       case 'error':
         state.diagnosticsManager.addLog('error', data.code || 'CoreS3', data.message || 'Erreur inconnue.');
+        if (data.message && state.connectionState === 'connected' && state.deviceLoadState === 'ready') {
+          showToast('error', sanitizeLogText(data.message), 5500);
+        }
         renderAll();
         break;
       case 'setup_changed': {
@@ -476,36 +504,85 @@ async function checkFirmwareUpdateInBackground() {
   }
 }
 
-async function syncFromDevice() {
-  const [capsResp, statusResp, cfgResp, voicesResp, diagResp] = await Promise.all([
-    serial.getCapabilities(),
-    serial.getStatus(),
-    serial.getConfig(),
-    serial.getVoices(),
-    serial.getDiagnostics(),
-  ]);
-
-  if (capsResp?.ok) state.capabilities = capsResp.data;
-  if (statusResp?.ok) {
-    const normalizedProv = normalizeProvider(statusResp.data?.provider);
-    state.deviceStatus = {
-      ...statusResp.data,
-      ...(normalizedProv ? { provider: normalizedProv } : {}),
-    };
+async function syncFromDevice({ isInitialLoad = false } = {}) {
+  if (isInitialLoad || state.deviceLoadState !== 'ready') {
+    state.deviceLoadState = 'loading';
+    state.deviceLoadError = '';
+    renderAll();
   }
+
+  let capsResp;
+  let statusResp;
+  let cfgResp;
+  let voicesResp;
+  let diagResp;
+
+  try {
+    [capsResp, statusResp, cfgResp, voicesResp, diagResp] = await Promise.all([
+      serial.getCapabilities(),
+      serial.getStatus(),
+      serial.getConfig(),
+      serial.getVoices().catch(() => null),
+      serial.getDiagnostics().catch(() => null),
+    ]);
+  } catch (err) {
+    if (state.connectionState !== 'connected') return;
+    state.deviceLoadState = 'error';
+    state.deviceLoadError = err?.message || 'Impossible de lire les informations de votre CoreS3.';
+    state.diagnosticsManager.addLog('error', 'Sync', state.deviceLoadError);
+    renderAll();
+    return;
+  }
+
+  if (state.connectionState !== 'connected') return;
+
+  if (!capsResp?.ok || !statusResp?.ok || !cfgResp?.ok || !cfgResp.data?.active) {
+    state.deviceLoadState = 'error';
+    state.deviceLoadError =
+      cfgResp?.message ||
+      statusResp?.message ||
+      capsResp?.message ||
+      'Réponse incomplète lors de la lecture de votre CoreS3.';
+    state.syncUncertain = true;
+    state.diagnosticsManager.addLog('error', 'Sync', state.deviceLoadError);
+    renderAll();
+    return;
+  }
+
+  state.capabilities = capsResp.data;
+  const normalizedProv = normalizeProvider(statusResp.data?.provider);
+  state.deviceStatus = {
+    ...statusResp.data,
+    ...(normalizedProv ? { provider: normalizedProv } : {}),
+  };
+
   if (voicesResp?.ok && voicesResp.data?.voices) {
     state.voiceCatalog = voicesResp.data.voices;
   }
-  if (diagResp?.ok) state.diagnosticsManager.setMetrics(diagResp.data);
+  if (diagResp?.ok) {
+    state.diagnosticsManager.setMetrics(diagResp.data);
+  }
 
   if (state.capabilities?.supportsProvisioning) {
     try {
       const setupResp = await serial.getSetupStatus();
-      if (setupResp?.ok) {
-        state.setupStatus = setupResp.data;
+      if (state.connectionState !== 'connected') return;
+      if (!setupResp?.ok || !setupResp.data) {
+        state.deviceLoadState = 'error';
+        state.deviceLoadError =
+          setupResp?.message || 'Impossible de lire l’état de configuration de votre CoreS3.';
+        state.diagnosticsManager.addLog('error', 'Sync', state.deviceLoadError);
+        renderAll();
+        return;
       }
-    } catch {
-      // ignore
+      state.setupStatus = setupResp.data;
+    } catch (err) {
+      if (state.connectionState !== 'connected') return;
+      state.deviceLoadState = 'error';
+      state.deviceLoadError = err?.message || 'Impossible de lire l’état de configuration de votre CoreS3.';
+      state.diagnosticsManager.addLog('error', 'Sync', state.deviceLoadError);
+      renderAll();
+      return;
     }
   } else {
     state.setupStatus = null;
@@ -513,76 +590,77 @@ async function syncFromDevice() {
 
   checkFirmwareUpdateInBackground();
 
-  if (cfgResp?.ok && cfgResp.data?.active) {
-    const remoteActive = stripSecretsAndUnknownFields(cfgResp.data.active);
-    state.appliedConfig = remoteActive;
-    state.savedConfig = cfgResp.data.saved ? stripSecretsAndUnknownFields(cfgResp.data.saved) : cloneConfig(remoteActive);
-    state.syncUncertain = false;
+  const remoteActive = stripSecretsAndUnknownFields(cfgResp.data.active);
+  state.appliedConfig = remoteActive;
+  state.savedConfig = cfgResp.data.saved ? stripSecretsAndUnknownFields(cfgResp.data.saved) : cloneConfig(remoteActive);
+  state.syncUncertain = false;
 
-    const currentDeviceId = state.deviceInfo?.deviceId || null;
-    const progress = evaluateSetupProgress({
-      setupStatus: state.setupStatus,
-      deviceStatus: state.deviceStatus,
-      capabilities: state.capabilities,
+  const currentDeviceId = state.deviceInfo?.deviceId || null;
+  const progress = evaluateSetupProgress({
+    setupStatus: state.setupStatus,
+    deviceStatus: state.deviceStatus,
+    capabilities: state.capabilities,
+    currentProvider: remoteActive.provider || state.deviceStatus?.provider || null,
+  });
+  const setupRequired = !progress.isConfigComplete;
+
+  const decision = evaluateConnectionSyncDecision({
+    draftConfig: state.draftConfig,
+    initialConfig: state.initialConfig,
+    lastSyncedConfig: state.lastSyncedConfig,
+    lastDeviceId: state.lastDeviceId,
+    currentDeviceId,
+    remoteActiveConfig: remoteActive,
+    userModifiedFields: state.userModifiedFields,
+    setupRequired,
+  });
+
+  if (decision.action === 'prompt_conflict' && conflictDialog) {
+    state.conflictSuspended = true;
+    state.deviceLoadState = 'ready';
+    state.deviceLoadError = '';
+    renderAll();
+    conflictDialog.open({
+      diffs: decision.diffs,
+      deviceChanged: decision.deviceChanged,
+      onKeepDevice: () => {
+        state.draftConfig = cloneConfig(remoteActive);
+        state.lastSyncedConfig = cloneConfig(remoteActive);
+        state.lastDeviceId = currentDeviceId;
+        state.userModifiedFields.clear();
+        state.conflictSuspended = false;
+        renderAll();
+      },
+      onUsePc: () => {
+        const { mergedConfig } = mergeLocalChangesOntoRemote({
+          baseConfig: state.lastSyncedConfig || state.initialConfig,
+          draftConfig: state.draftConfig,
+          remoteConfig: remoteActive,
+          modifiedFields: decision.effectiveModifiedFields,
+          voiceCatalog: state.voiceCatalog,
+        });
+        state.draftConfig = mergedConfig;
+        state.lastDeviceId = currentDeviceId;
+        state.conflictSuspended = false;
+        renderAll();
+        configSync.scheduleApply({ immediate: true });
+      },
+      onCancel: () => {
+        state.conflictSuspended = true;
+        renderAll();
+      },
     });
-    const setupRequired = !progress.isConfigComplete;
-
-    const decision = evaluateConnectionSyncDecision({
-      draftConfig: state.draftConfig,
-      initialConfig: state.initialConfig,
-      lastSyncedConfig: state.lastSyncedConfig,
-      lastDeviceId: state.lastDeviceId,
-      currentDeviceId,
-      remoteActiveConfig: remoteActive,
-      userModifiedFields: state.userModifiedFields,
-      setupRequired,
-    });
-
-    if (decision.action === 'prompt_conflict' && conflictDialog) {
-      state.conflictSuspended = true;
-      renderAll();
-      conflictDialog.open({
-        diffs: decision.diffs,
-        deviceChanged: decision.deviceChanged,
-        onKeepDevice: () => {
-          state.draftConfig = cloneConfig(remoteActive);
-          state.lastSyncedConfig = cloneConfig(remoteActive);
-          state.lastDeviceId = currentDeviceId;
-          state.userModifiedFields.clear();
-          state.conflictSuspended = false;
-          renderAll();
-        },
-        onUsePc: () => {
-          const { mergedConfig } = mergeLocalChangesOntoRemote({
-            baseConfig: state.lastSyncedConfig || state.initialConfig,
-            draftConfig: state.draftConfig,
-            remoteConfig: remoteActive,
-            modifiedFields: decision.effectiveModifiedFields,
-            voiceCatalog: state.voiceCatalog,
-          });
-          state.draftConfig = mergedConfig;
-          state.lastDeviceId = currentDeviceId;
-          state.conflictSuspended = false;
-          renderAll();
-          configSync.scheduleApply({ immediate: true });
-        },
-        onCancel: () => {
-          state.conflictSuspended = true;
-          renderAll();
-        },
-      });
-      return;
-    }
-
-    // Comportement par défaut : lire et afficher directement les réglages du CoreS3
-    state.draftConfig = cloneConfig(remoteActive);
-    state.lastSyncedConfig = cloneConfig(remoteActive);
-    state.lastDeviceId = currentDeviceId;
-    state.userModifiedFields.clear();
-    state.conflictSuspended = false;
-  } else {
-    state.syncUncertain = true;
+    return;
   }
+
+  // Comportement par défaut : lire et afficher directement les réglages réels du CoreS3
+  state.draftConfig = cloneConfig(remoteActive);
+  state.lastSyncedConfig = cloneConfig(remoteActive);
+  state.lastDeviceId = currentDeviceId;
+  state.userModifiedFields.clear();
+  state.conflictSuspended = false;
+  state.deviceLoadState = 'ready';
+  state.deviceLoadError = '';
   renderAll();
 }
 
@@ -595,7 +673,7 @@ async function handleConnect() {
   renderAll();
   try {
     await serial.connect();
-    await syncFromDevice();
+    await syncFromDevice({ isInitialLoad: true });
   } catch (err) {
     state.connectionError = {
       ...classifyConnectionError(err),
@@ -644,7 +722,7 @@ async function runWifiScan() {
   }
 }
 
-async function runConfigureWifi({ ssid, password }) {
+async function runConfigureWifi({ ssid, password, fromSetup = false }) {
   if (!state.capabilities?.supportsProvisioning) {
     return { ok: false, message: 'Non supporté par cette version du firmware.' };
   }
@@ -678,13 +756,16 @@ async function runConfigureWifi({ ssid, password }) {
       ]);
       if (st?.ok) state.setupStatus = st.data;
       if (statusResp?.ok) state.deviceStatus = { ...(state.deviceStatus || {}), ...statusResp.data };
-      const progress = evaluateSetupProgress({
-        setupStatus: state.setupStatus,
-        deviceStatus: state.deviceStatus,
-        capabilities: state.capabilities,
-      });
-      if (progress.isConfigComplete) {
-        state.setupJustCompleted = true;
+      if (fromSetup) {
+        const progress = evaluateSetupProgress({
+          setupStatus: state.setupStatus,
+          deviceStatus: state.deviceStatus,
+          capabilities: state.capabilities,
+          currentProvider: state.draftConfig?.provider,
+        });
+        if (progress.isConfigComplete) {
+          state.setupJustCompleted = true;
+        }
       }
     }
     renderAll();
@@ -696,7 +777,7 @@ async function runConfigureWifi({ ssid, password }) {
   }
 }
 
-async function runConfigureProvider({ provider, apiKey }) {
+async function runConfigureProvider({ provider, apiKey, fromSetup = false }) {
   if (!state.capabilities?.supportsProviderTest) {
     return { ok: false, message: 'Non supporté par cette version du firmware.' };
   }
@@ -733,22 +814,25 @@ async function runConfigureProvider({ provider, apiKey }) {
       if (capsResp?.ok) state.capabilities = capsResp.data;
       if (statusResp?.ok) state.deviceStatus = { ...(state.deviceStatus || {}), ...statusResp.data };
 
-      // Aligner le fournisseur par défaut et une voix compatible sans imposer de choix supplémentaire
-      const canonical = normalizeProvider(provider) || 'gemini';
-      if (state.draftConfig.provider !== canonical) {
-        state.draftConfig.provider = canonical;
-      }
-      if (!isVoiceCompatible(canonical, state.draftConfig.voice, state.voiceCatalog)) {
-        state.draftConfig.voice = getDefaultVoiceForProvider(canonical);
-      }
+      // Dans le parcours initial uniquement, aligner le fournisseur et une voix compatible
+      if (fromSetup) {
+        const canonical = normalizeProvider(provider) || 'gemini';
+        if (state.draftConfig.provider !== canonical) {
+          state.draftConfig.provider = canonical;
+        }
+        if (!isVoiceCompatible(canonical, state.draftConfig.voice, state.voiceCatalog)) {
+          state.draftConfig.voice = getDefaultVoiceForProvider(canonical);
+        }
 
-      const progress = evaluateSetupProgress({
-        setupStatus: state.setupStatus,
-        deviceStatus: state.deviceStatus,
-        capabilities: state.capabilities,
-      });
-      if (progress.isConfigComplete) {
-        state.setupJustCompleted = true;
+        const progress = evaluateSetupProgress({
+          setupStatus: state.setupStatus,
+          deviceStatus: state.deviceStatus,
+          capabilities: state.capabilities,
+          currentProvider: state.draftConfig?.provider,
+        });
+        if (progress.isConfigComplete) {
+          state.setupJustCompleted = true;
+        }
       }
     }
     renderAll();
@@ -761,11 +845,12 @@ async function runConfigureProvider({ provider, apiKey }) {
 }
 
 async function completeSetupAndEnterStudio() {
-  // Vérifier une configuration par défaut cohérente (français, voix compatible, volume raisonnable)
+  // Vérifier une configuration par défaut cohérente tout en préservant le fournisseur réellement sélectionné
   const progress = evaluateSetupProgress({
     setupStatus: state.setupStatus,
     deviceStatus: state.deviceStatus,
     capabilities: state.capabilities,
+    currentProvider: state.draftConfig?.provider,
   });
   const targetProvider = progress.configuredProvider || state.draftConfig.provider || 'gemini';
   const next = cloneConfig(state.draftConfig);
@@ -776,23 +861,31 @@ async function completeSetupAndEnterStudio() {
   if (!next.language) next.language = 'fr-CH';
   if (!Number.isInteger(next.volume) || next.volume <= 0) next.volume = 60;
 
-  // Enregistrer et vérifier avant d'entrer dans le Studio
+  // Enregistrer et vérifier réellement la confirmation du CoreS3
   try {
     const resp = await serial.saveConfig(next);
-    if (resp?.ok && resp.data?.persisted) {
+    if (resp?.ok && resp.data?.persisted === true) {
       const saved = stripSecretsAndUnknownFields(resp.data.saved || next);
       state.draftConfig = cloneConfig(saved);
       state.appliedConfig = cloneConfig(saved);
       state.savedConfig = cloneConfig(saved);
       state.lastSyncedConfig = cloneConfig(saved);
       state.userModifiedFields.clear();
+    } else {
+      const errMsg = resp?.message || "L'enregistrement initial sur le CoreS3 a échoué.";
+      state.diagnosticsManager.addLog('error', 'Setup', errMsg);
+      showToast('error', errMsg, 6000);
+      return;
     }
-  } catch {
-    // On ouvre quand même le Studio et la sauvegarde automatique prendra le relais
+  } catch (err) {
+    const errMsg = err?.message || "L'enregistrement initial sur le CoreS3 a échoué.";
+    state.diagnosticsManager.addLog('error', 'Setup', errMsg);
+    showToast('error', errMsg, 6000);
+    return;
   }
 
   state.setupJustCompleted = false;
-  await syncFromDevice().catch(() => {});
+  await syncFromDevice();
   renderAll();
 }
 
@@ -889,6 +982,13 @@ async function handleTriggerVoiceButton() {
   });
   if (!spec.enabled || !spec.action) return;
 
+  if (spec.action === 'stop') {
+    await handleStopImmediate();
+    return;
+  }
+
+  if (voiceActionInFlight) return;
+  voiceActionInFlight = true;
   try {
     if (spec.action === 'start_capture') {
       const r = await serial.startCapture();
@@ -896,11 +996,11 @@ async function handleTriggerVoiceButton() {
     } else if (spec.action === 'finish_capture') {
       const r = await serial.finishCapture();
       if (!r.ok) showToast('error', r.message || 'Impossible de terminer la capture.', 5000);
-    } else if (spec.action === 'stop') {
-      await handleStopImmediate();
     }
   } catch (err) {
     showToast('error', err.message, 5000);
+  } finally {
+    voiceActionInFlight = false;
   }
 }
 
@@ -999,6 +1099,7 @@ async function init() {
     container: document.getElementById('view-home'),
     actions: {
       connect: handleConnect,
+      retryRead: () => syncFromDevice({ isInitialLoad: true }),
       openFirmwareInstaller: openFirmwareDialogLazy,
     },
   });
@@ -1007,8 +1108,8 @@ async function init() {
     container: document.getElementById('view-setup'),
     actions: {
       scanWifi: runWifiScan,
-      configureWifi: runConfigureWifi,
-      configureProvider: runConfigureProvider,
+      configureWifi: (payload) => runConfigureWifi({ ...payload, fromSetup: true }),
+      configureProvider: (payload) => runConfigureProvider({ ...payload, fromSetup: true }),
       completeSetupAndEnterStudio,
       refreshStatus: syncFromDevice,
       requestRender: renderAll,

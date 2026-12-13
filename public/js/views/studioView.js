@@ -52,8 +52,8 @@ export function getStudioSentenceTokens() {
       maxLength: 64,
       required: true,
       placeholder: 'Ex. Oscar',
-      getValue: (state) => state.draftConfig.assistantName || 'Oscar',
-      getDisplay: (state) => state.draftConfig.assistantName || 'Oscar',
+      getValue: (state) => state.draftConfig?.assistantName || '',
+      getDisplay: (state) => state.draftConfig?.assistantName || '—',
     },
     { type: 'text', value: '.' },
     { type: 'break' },
@@ -141,15 +141,16 @@ export function getStudioSentenceTokens() {
       getDisplay: (state) => LENGTH_ADJECTIVES[state.draftConfig.responseLength] || 'concis',
       getOptions: () => LENGTH_OPTIONS,
     },
-    { type: 'text', value: ' · ' },
+    { type: 'text', value: '.' },
+    { type: 'break' },
     {
       type: 'textarea',
       field: 'systemPrompt',
       label: 'Instructions personnalisées',
       hint: 'Décrivez en quelques phrases comment votre assistant doit se comporter.',
       placeholder: "Ex. Tu t'appelles Oscar. Tu es bienveillant et concis…",
-      getValue: (state) => state.draftConfig.systemPrompt || '',
-      getDisplay: () => 'instructions',
+      getValue: (state) => state.draftConfig?.systemPrompt || '',
+      getDisplay: () => 'Instructions personnalisées',
       getMaxLength: (_state, caps) => caps.maxSystemPromptLength,
     },
     { type: 'text', value: '.' },
@@ -282,13 +283,19 @@ export function createStudioView({ container, fieldEditor, actions }) {
       return;
     }
 
-    issueBannerEl.hidden = false;
-    issueBannerEl.replaceChildren();
-
     const isWifi = route.issue.code === 'WIFI_TEMPORARILY_DISCONNECTED';
     const text = isWifi
       ? 'Votre CoreS3 n’est pas connecté au Wi-Fi pour le moment.'
-      : 'Le service vocal est momentanément indisponible.';
+      : (route.issue.friendlyMessage || route.issue.message || 'Le service vocal est momentanément indisponible.');
+
+    if (!String(text).trim()) {
+      issueBannerEl.hidden = true;
+      issueBannerEl.replaceChildren();
+      return;
+    }
+
+    issueBannerEl.hidden = false;
+    issueBannerEl.replaceChildren();
 
     issueBannerEl.appendChild(el('span', 'vk-studio-issue-text', text));
 
@@ -308,7 +315,10 @@ export function createStudioView({ container, fieldEditor, actions }) {
     issueBannerEl.appendChild(actBtn);
   }
 
-  function renderLiveState(state) {
+  function renderLiveState(state, route = null) {
+    if (route) {
+      renderIssueBanner(route);
+    }
     const connected = state.connectionState === 'connected' && !state.flashingActive;
     const ds = state.deviceStatus;
     const btnSpec = getContextualButtonSpec({
@@ -392,8 +402,10 @@ export function createStudioView({ container, fieldEditor, actions }) {
     renderIssueBanner(route);
 
     if (phraseEl) {
-      renderSentence(phraseEl, getStudioSentenceTokens(), state, caps, {
-        onOpenField: (token, anchorEl) => openTokenEditor(state, caps, token, anchorEl),
+      renderSentence(phraseEl, getStudioSentenceTokens(), {
+        state,
+        caps,
+        onEdit: (token, anchorEl) => openTokenEditor(state, caps, token, anchorEl),
         onAction: (actionName) => {
           if (actionName === 'preview-voice') {
             if (state.voicePreviewPhase === 'speaking') {

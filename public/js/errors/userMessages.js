@@ -28,6 +28,15 @@ export function getFriendlyConnectionError(code, fallback = '') {
         actionLabel: null,
         actionType: null,
       };
+    case 'DEVICE_READ_ERROR':
+      return {
+        title: 'Lecture de votre CoreS3 impossible.',
+        message:
+          sanitizeLogText(fallback) ||
+          'Votre CoreS3 est connecté, mais sa configuration n’a pas pu être lue. Réessayez dans un instant.',
+        actionLabel: 'Réessayer',
+        actionType: 'retry_read',
+      };
     case 'NO_RESPONSE':
     default:
       return {

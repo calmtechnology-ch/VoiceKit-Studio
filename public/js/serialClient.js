@@ -33,6 +33,7 @@ export function createSerialClient({
   onFirmwareLog = null,
   onCommandMetric = null,
   onLateResponse = null,
+  onCallbackError = null,
 } = {}) {
   let port = null;
   let reader = null;
@@ -54,16 +55,44 @@ export function createSerialClient({
     return Boolean(serialApi && typeof serialApi.requestPort === 'function');
   }
 
-  function emitConnection(extra = {}) {
-    if (typeof onConnectionChange === 'function') {
-      onConnectionChange({
-        supported: isSupported(),
-        connectionState,
-        statusMessage,
-        deviceInfo,
-        ...extra,
-      });
+  function reportCallbackError(category, context, err) {
+    if (typeof onCallbackError === 'function') {
+      try {
+        onCallbackError({
+          category,
+          context,
+          name: err?.name || 'Error',
+          message: err?.message || String(err),
+          stack: typeof err?.stack === 'string' ? err.stack : '',
+        });
+      } catch {
+        // Ne jamais laisser le rapporteur d'erreur casser le transport USB
+      }
     }
+  }
+
+  function invokeCallback(callbackName, fn, context, ...args) {
+    if (typeof fn !== 'function') return;
+    try {
+      const result = fn(...args);
+      if (result && typeof result.then === 'function') {
+        result.catch((err) => {
+          reportCallbackError('callback_async', `${callbackName}:${context}`, err);
+        });
+      }
+    } catch (err) {
+      reportCallbackError('callback', `${callbackName}:${context}`, err);
+    }
+  }
+
+  function emitConnection(extra = {}) {
+    invokeCallback('onConnectionChange', onConnectionChange, connectionState, {
+      supported: isSupported(),
+      connectionState,
+      statusMessage,
+      deviceInfo,
+      ...extra,
+    });
   }
 
   function setConnection(nextState, message, extra = {}) {
@@ -73,9 +102,7 @@ export function createSerialClient({
   }
 
   function emitMetric(metric) {
-    if (typeof onCommandMetric === 'function') {
-      onCommandMetric(metric);
-    }
+    invokeCallback('onCommandMetric', onCommandMetric, metric?.cmd || 'metric', metric);
   }
 
   function pruneTimedOutRequests() {
@@ -107,9 +134,7 @@ export function createSerialClient({
     if (!trimmed) return;
 
     if (!trimmed.startsWith('{')) {
-      if (typeof onFirmwareLog === 'function') {
-        onFirmwareLog(trimmed);
-      }
+      invokeCallback('onFirmwareLog', onFirmwareLog, 'raw', trimmed);
       return;
     }
 
@@ -117,24 +142,18 @@ export function createSerialClient({
     try {
       msg = JSON.parse(trimmed);
     } catch {
-      if (typeof onFirmwareLog === 'function') {
-        onFirmwareLog(trimmed);
-      }
+      invokeCallback('onFirmwareLog', onFirmwareLog, 'non_json', trimmed);
       return;
     }
 
     if (!msg || typeof msg !== 'object' || msg.v !== PROTOCOL_VERSION) {
-      if (typeof onFirmwareLog === 'function') {
-        onFirmwareLog(trimmed);
-      }
+      invokeCallback('onFirmwareLog', onFirmwareLog, 'other_json', trimmed);
       return;
     }
 
     // Événement asynchrone poussé par le CoreS3
     if (typeof msg.ev === 'string') {
-      if (typeof onEvent === 'function') {
-        onEvent(msg.ev, msg.data || {}, msg.ts || Date.now());
-      }
+      invokeCallback('onEvent', onEvent, msg.ev, msg.ev, msg.data || {}, msg.ts || Date.now());
       return;
     }
 
@@ -160,7 +179,7 @@ export function createSerialClient({
       const protoErrCode = msg.error || 'PROTOCOL_ERROR';
       const protoErrMsg = msg.message || `Erreur protocole firmware (${protoErrCode}).`;
       if (typeof onFirmwareLog === 'function') {
-        onFirmwareLog(`[PROTOCOLE] ${protoErrCode}: ${protoErrMsg}`);
+        invokeCallback('onFirmwareLog', onFirmwareLog, 'protocol_error', `[PROTOCOLE] ${protoErrCode}: ${protoErrMsg}`);
       }
       if (pendingRequests.size === 1) {
         const [[pendingId, entry]] = pendingRequests.entries();
@@ -205,7 +224,7 @@ export function createSerialClient({
         error: msg.ok ? 'LATE_RESPONSE' : msg.error || 'LATE_ERROR',
       });
       if (typeof onLateResponse === 'function') {
-        onLateResponse({ cmd: info.cmd, id: msg.id, msg, durationMs });
+        invokeCallback('onLateResponse', onLateResponse, info.cmd, { cmd: info.cmd, id: msg.id, msg, durationMs });
       }
     }
   }
@@ -225,7 +244,7 @@ export function createSerialClient({
     }
   }
 
-  async function cleanupTransport({ reason = 'manual', message = 'CoreS3 déconnecté.' } = {}) {
+  async function cleanupTransport({ reason = 'manual', message = 'CoreS3 déconnecté.', fromReadLoop = false } = {}) {
     if (closing) return;
     closing = true;
     rejectAllPending(reason === 'unplugged' ? 'CoreS3 débranché.' : 'Connexion USB fermée.');
@@ -246,7 +265,7 @@ export function createSerialClient({
         try { await curReader.cancel(); } catch { /* ignore */ }
         try { curReader.releaseLock(); } catch { /* ignore */ }
       }
-      if (curReadLoop) {
+      if (curReadLoop && !fromReadLoop) {
         try { await Promise.race([curReadLoop, delay(250)]); } catch { /* ignore */ }
       }
       if (curWriter) {
@@ -267,20 +286,49 @@ export function createSerialClient({
     const decoder = new TextDecoder();
     try {
       reader = activePort.readable.getReader();
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value) {
-          const text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
-          feedTextChunk(text);
-        }
-      }
-    } catch {
+    } catch (err) {
       if (!closing && port === activePort) {
         await cleanupTransport({
           reason: 'unplugged',
           message: 'CoreS3 débranché. Le firmware continue en autonome sur batterie.',
+          fromReadLoop: true,
         });
+      }
+      return;
+    }
+
+    while (true) {
+      let readResult;
+      try {
+        readResult = await reader.read();
+      } catch {
+        // Erreur physique réelle de transport USB : fermer proprement la connexion
+        if (!closing && port === activePort) {
+          await cleanupTransport({
+            reason: 'unplugged',
+            message: 'CoreS3 débranché. Le firmware continue en autonome sur batterie.',
+            fromReadLoop: true,
+          });
+        }
+        return;
+      }
+
+      const { value, done } = readResult;
+      if (done) break;
+      if (!value) continue;
+
+      let text = '';
+      try {
+        text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
+      } catch (decodeErr) {
+        reportCallbackError('decode', 'TextDecoder', decodeErr);
+        continue;
+      }
+
+      try {
+        feedTextChunk(text);
+      } catch (frameErr) {
+        reportCallbackError('protocol', 'feedTextChunk', frameErr);
       }
     }
   }

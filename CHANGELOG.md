@@ -1,5 +1,35 @@
 # Changelog — VoiceKit-Studio
 
+## [0.5.0.1] - 2026-12-13
+
+### Corrigé (Corrective UI & USB Stability)
+- **Rendu des phrases interactives du Studio (`public/js/views/studioView.js`)** :
+  - Correction de la signature d'appel à `renderSentence()` (`{ state, caps, onEdit, onAction }` au lieu des arguments positionnels incompatibles) qui provoquait `TypeError: Cannot read properties of undefined (reading 'draftConfig')`, masquait toutes les phrases interactives et empêchait l'initialisation complète du bouton **🎙 PARLER**.
+  - Affichage direct des valeurs réelles du CoreS3 sur toutes les phrases interactives (nom, fournisseur, langue, voix + prévisualisation, volume, personnalité, longueur, instructions personnalisées).
+- **Isolation stricte des erreurs dans la boucle série (`public/js/serialClient.js`, `public/js/app.js`)** :
+  - Séparation rigoureuse dans `startReadLoop()` entre les ruptures physiques du transport USB, les erreurs de décodage, les erreurs de protocole et les exceptions des callbacks applicatifs (`onEvent`, `onFirmwareLog`, `onCommandMetric`, `onLateResponse`, `onConnectionChange`).
+  - Une exception applicative ou de rendu ne ferme plus le port USB, ne génère plus de faux débranchement (`unplugged`), est journalisée (sans secrets) dans les diagnostics développeur via `onCallbackError` et laisse la boucle traiter les trames suivantes.
+  - Suppression de l'attente de 250 ms lorsque `cleanupTransport()` est déclenché depuis `startReadLoop()` sur un vrai débranchement USB.
+- **Stabilisation de la connexion progressive (`public/js/views/viewRouter.js`, `homeView.js`, `app.js`)** :
+  - Ajout de l'état transitoire explicite `Lecture de votre CoreS3…` (`deviceLoadState = 'loading'`) entre la connexion USB et l'affichage de **Configuration** ou **Studio** : un CoreS3 déjà configuré n'affiche plus brièvement la page Configuration.
+  - En cas d'échec de lecture initiale (`deviceLoadState = 'error'`), affichage d'une erreur compréhensible avec **Réessayer** sans proposer de réinstallation du firmware ni ouvrir le Studio avec des valeurs fictives.
+- **Correction des états incohérents (`viewRouter.js`, `app.js`, `configSyncController.js`)** :
+  - **Wi-Fi** : priorité à `deviceStatus.wifiConnected` (actualisé en temps réel par `wifi_changed` / `status_changed`) sur un ancien `setupStatus.wifiConnected`, avec synchronisation complète de l'en-tête et du Studio.
+  - **Fournisseur IA** : conservation du fournisseur réellement sélectionné lorsque Gemini et OpenAI sont tous deux configurés.
+  - **Configuration terminée** : `setupJustCompleted` réservé exclusivement au parcours initial (les modifications Wi-Fi / clés API depuis **Paramètres avancés** ne renvoient plus à la page Configuration).
+  - **Sauvegarde** : aucun échec de `save_config` ignoré silencieusement ; confirmation stricte sur `resp.ok && resp.data?.persisted === true`.
+- **Correction des conflits CSS `[hidden]` et raffinement visuel (`public/css/simple-mode.css`, `homeView.js`, `public/index.html`)** :
+  - Correction du bandeau orange vide (`.vk-studio-issue[hidden]`) et des éléments `[hidden]` masqués par `display: flex` / `inline-block` (`#header-status-group`, `#btn-advanced-dot`, `#vk-toast`) via `[hidden] { display: none !important; }`.
+  - Palette plus sobre et sombre (réduction de la dominance turquoise, accent `#E1FF67` conservé), représentation épurée du CoreS3 sans faux boutons physiques, priorité visuelle aux phrases interactives du Studio, ajout d'un favicon SVG local.
+- **Tests automatisés et documentation** :
+  - **58 / 58 tests unitaires PASS** (`npm test`), incluant `tests/v0501-stability.test.mjs`.
+  - **9 / 9 tests navigateur Playwright/Chromium PASS** (`npm run test:e2e`, `tests/e2e/studio-v0501.spec.mjs`) couvrant TEST-A à TEST-H (avec transport série simulé isolé dans `tests/e2e/mockSerialHarness.js`, zéro mode démo dans l'application).
+  - Ajout de `docs/QUICK_TEST_V0501.md` (`QUICK-01`).
+
+### Notes techniques
+- Correspondance SemVer npm dans `package.json` : `0.5.0+1` ↔ `v0.5.0.1`.
+- Firmware CoreS3 (`v0.4.0`) et bibliothèque `VoiceKit v0.6.7.2` **non modifiés** : **aucun reflashage du CoreS3 requis**.
+
 ## [0.5.0] - 2026-12-13
 
 ### Simplifié et repensé (Simplicité)

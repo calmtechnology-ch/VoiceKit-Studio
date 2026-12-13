@@ -20,24 +20,24 @@ function el(tag, className, text) {
   return node;
 }
 
-function buildCoreS3Illustration() {
-  const frame = el('div', 'vk-home-device');
+function buildCoreS3Illustration({ loading = false } = {}) {
+  const frame = el('div', loading ? 'vk-home-device is-loading' : 'vk-home-device');
   frame.setAttribute('aria-hidden', 'true');
+
+  const sensorBar = el('div', 'vk-home-device-top');
+  sensorBar.appendChild(el('span', 'vk-home-device-cam'));
 
   const screen = el('div', 'vk-home-device-screen');
   const wave = el('div', 'vk-wave vk-home-wave');
-  for (const h of [10, 18, 28, 38, 22, 32, 16, 10]) {
+  for (const h of [9, 17, 27, 36, 21, 30, 15, 9]) {
     const bar = document.createElement('i');
     bar.style.height = `${h}px`;
     wave.appendChild(bar);
   }
-  const label = el('span', 'vk-home-device-label', 'CoreS3');
+  const label = el('span', 'vk-home-device-label', loading ? 'Lecture…' : 'M5Stack CoreS3');
   screen.append(wave, label);
 
-  const dots = el('div', 'vk-home-device-dots');
-  dots.append(el('span'), el('span'), el('span'));
-
-  frame.append(screen, dots);
+  frame.append(sensorBar, screen);
   return frame;
 }
 
@@ -47,6 +47,7 @@ export function createHomeView({ container, actions }) {
     container.replaceChildren();
 
     const connecting = state.connectionState === 'connecting';
+    const isReadingDevice = route?.detectionCase === DETECTION_CASES.LOADING;
     const isFlashing = Boolean(state.flashingActive);
     const detectionCase = route?.detectionCase || DETECTION_CASES.DISCONNECTED;
     const issue = route?.issue || null;
@@ -54,15 +55,32 @@ export function createHomeView({ container, actions }) {
     const card = el('section', 'vk-home-hero');
     card.setAttribute('aria-label', 'Bienvenue dans VoiceKit Studio');
 
-    const visual = buildCoreS3Illustration();
+    const visual = buildCoreS3Illustration({ loading: connecting || isReadingDevice });
     const content = el('div', 'vk-home-copy');
+
+    if (isReadingDevice) {
+      const title = el('h1', 'vk-home-title', 'VoiceKit Studio');
+      const status = el('p', 'vk-home-loading-status', 'Lecture de votre CoreS3…');
+      status.id = 'home-loading-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      const hint = el(
+        'p',
+        'vk-home-desc',
+        'Vérification de votre appareil et récupération de vos réglages.'
+      );
+      content.append(title, status, hint);
+      card.append(visual, content);
+      container.appendChild(card);
+      return;
+    }
 
     const title = el('h1', 'vk-home-title', 'VoiceKit Studio');
     const subtitle = el('p', 'vk-home-subtitle', 'Créez votre assistant vocal.');
     const desc = el(
       'p',
       'vk-home-desc',
-      'Branchez votre CoreS3 à votre ordinateur pour commencer.'
+      'Branchez votre CoreS3 pour commencer.'
     );
 
     content.append(title, subtitle, desc);
@@ -85,7 +103,7 @@ export function createHomeView({ container, actions }) {
     actionsRow.appendChild(connectBtn);
     content.appendChild(actionsRow);
 
-    // Alerte contextuelle si navigateur non supporté ou erreur de détection (CAS A / CAS B / Port occupé)
+    // Alerte contextuelle si navigateur non supporté ou erreur de détection (CAS A / CAS B / Port occupé / Lecture)
     if (!state.webSerialSupported) {
       const alert = el('div', 'vk-home-alert is-warn');
       alert.setAttribute('role', 'alert');
@@ -112,6 +130,8 @@ export function createHomeView({ container, actions }) {
         primary.addEventListener('click', () => {
           if (friendly.actionType === 'open_install') {
             actions.openFirmwareInstaller();
+          } else if (friendly.actionType === 'retry_read' && typeof actions.retryRead === 'function') {
+            actions.retryRead();
           } else {
             actions.connect();
           }
@@ -134,9 +154,9 @@ export function createHomeView({ container, actions }) {
       content.appendChild(alert);
     }
 
-    // Accès discret à l'installation / récupération du firmware
+    // Accès secondaire discret à l'installation / récupération du firmware
     const recoveryRow = el('div', 'vk-home-subtle');
-    const recoveryLink = el('button', 'vk-link-subtle', 'Installer ou récupérer VoiceKit sur mon CoreS3');
+    const recoveryLink = el('button', 'vk-link-subtle', 'Installer ou récupérer VoiceKit');
     recoveryLink.type = 'button';
     recoveryLink.id = 'btn-home-recovery';
     recoveryLink.addEventListener('click', () => actions.openFirmwareInstaller());

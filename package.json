@@ -1,11 +1,12 @@
 {
   "name": "voicekit-studio",
-  "version": "0.5.0",
+  "version": "0.5.0+1",
   "description": "Application Web locale d'installation, configuration, test et sauvegarde d'un assistant vocal VoiceKit sur M5Stack CoreS3 via Web Serial.",
   "private": true,
   "scripts": {
     "start": "node server.js",
     "test": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test",
     "firmware:build": "node tools/build-firmware-package.mjs",
     "firmware:build:generic": "node tools/build-generic-firmware.mjs",
     "dist:prepare": "node tools/build-generic-firmware.mjs"
@@ -17,5 +18,8 @@
   "license": "MIT",
   "dependencies": {
     "esptool-js": "^0.7.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
   }
 }

@@ -19,6 +19,8 @@ export const APP_VIEWS = Object.freeze({
 
 export const DETECTION_CASES = Object.freeze({
   DISCONNECTED: 'DISCONNECTED',
+  LOADING: 'LOADING',
+  LOAD_ERROR: 'LOAD_ERROR',
   CASE_A_NO_VOICEKIT: 'CASE_A_NO_VOICEKIT',
   CASE_B_INCOMPATIBLE_FIRMWARE: 'CASE_B_INCOMPATIBLE_FIRMWARE',
   CASE_C_INCOMPLETE_CONFIG: 'CASE_C_INCOMPLETE_CONFIG',
@@ -30,14 +32,21 @@ export const DETECTION_CASES = Object.freeze({
  * Analyse l'état de configuration Wi-Fi et IA à partir de setupStatus + deviceStatus.
  * Ne confond jamais un problème réseau temporaire avec une configuration absente.
  */
-export function evaluateSetupProgress({ setupStatus = null, deviceStatus = null, capabilities = null } = {}) {
+export function evaluateSetupProgress({
+  setupStatus = null,
+  deviceStatus = null,
+  capabilities = null,
+  currentProvider = null,
+} = {}) {
   const supportsProvisioning = Boolean(capabilities?.supportsProvisioning);
 
   const wifiConfigured = Boolean(
     setupStatus?.wifiConfigured ?? deviceStatus?.wifiConfigured ?? deviceStatus?.wifiConnected
   );
+  // Priorité à deviceStatus (actualisé en temps réel par wifi_changed / status_changed)
+  // plutôt qu'à un ancien setupStatus.wifiConnected.
   const wifiConnected = Boolean(
-    setupStatus?.wifiConnected ?? deviceStatus?.wifiConnected
+    deviceStatus?.wifiConnected ?? setupStatus?.wifiConnected
   );
   const wifiSsid = String(setupStatus?.wifiSsid || deviceStatus?.wifiSsid || '').trim();
 
@@ -49,7 +58,24 @@ export function evaluateSetupProgress({ setupStatus = null, deviceStatus = null,
   );
   const aiConfigured = geminiConfigured || openaiConfigured;
 
-  const configuredProvider = geminiConfigured ? 'gemini' : openaiConfigured ? 'openai' : null;
+  const preferredProvider =
+    currentProvider === 'gemini' || currentProvider === 'openai'
+      ? currentProvider
+      : deviceStatus?.provider === 'gemini' || deviceStatus?.provider === 'openai'
+      ? deviceStatus.provider
+      : null;
+
+  let configuredProvider = null;
+  if (preferredProvider === 'openai' && openaiConfigured) {
+    configuredProvider = 'openai';
+  } else if (preferredProvider === 'gemini' && geminiConfigured) {
+    configuredProvider = 'gemini';
+  } else if (geminiConfigured) {
+    configuredProvider = 'gemini';
+  } else if (openaiConfigured) {
+    configuredProvider = 'openai';
+  }
+
   const usbAuthorized = Boolean(setupStatus?.usbSetupAuthorized);
 
   // Configuration complète : Wi-Fi configuré ET au moins une clé IA configurée
@@ -174,10 +200,39 @@ export function resolveAppView(state = {}) {
     };
   }
 
+  // État transitoire explicite : lecture initiale du CoreS3 en cours
+  // Ne jamais afficher Configuration ou Studio avant d'avoir lu les informations nécessaires.
+  if (state.deviceLoadState === 'loading') {
+    return {
+      view: APP_VIEWS.HOME,
+      detectionCase: DETECTION_CASES.LOADING,
+      setupProgress: null,
+      issue: null,
+    };
+  }
+
+  // Échec de lecture du CoreS3 après connexion USB : afficher erreur + Réessayer (jamais de réinstallation auto)
+  if (state.deviceLoadState === 'error') {
+    return {
+      view: APP_VIEWS.HOME,
+      detectionCase: DETECTION_CASES.LOAD_ERROR,
+      setupProgress: null,
+      issue: {
+        code: 'DEVICE_READ_ERROR',
+        caseId: DETECTION_CASES.LOAD_ERROR,
+        message: state.deviceLoadError || 'Impossible de lire la configuration de votre CoreS3.',
+        suggestInstall: false,
+        suggestUpdate: false,
+        canRetry: true,
+      },
+    };
+  }
+
   const setupProgress = evaluateSetupProgress({
     setupStatus: state.setupStatus,
     deviceStatus: state.deviceStatus,
     capabilities: state.capabilities,
+    currentProvider: state.draftConfig?.provider || state.deviceStatus?.provider || null,
   });
 
   // Si l'utilisateur vient de terminer la configuration dans la vue Configuration,
@@ -229,6 +284,12 @@ export function resolveAppView(state = {}) {
  * Retourne un fournisseur par défaut cohérent sans remplacer un fournisseur déjà configuré.
  */
 export function resolveDefaultSetupProvider({ currentProvider = null, setupProgress = null } = {}) {
+  if (currentProvider === 'openai' && setupProgress?.openaiConfigured) {
+    return 'openai';
+  }
+  if (currentProvider === 'gemini' && setupProgress?.geminiConfigured) {
+    return 'gemini';
+  }
   if (setupProgress?.configuredProvider) {
     return setupProgress.configuredProvider;
   }

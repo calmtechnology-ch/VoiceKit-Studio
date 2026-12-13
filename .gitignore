@@ -18,6 +18,10 @@ firmware/.pio/
 node_modules/
 npm-debug.log*
 
+# Playwright test artifacts
+test-results/
+playwright-report/
+
 # OS / Editors
 .DS_Store
 Thumbs.db
