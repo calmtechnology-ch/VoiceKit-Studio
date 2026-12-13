@@ -8,7 +8,7 @@
  * - Construction stricte via API DOM (aucune injection HTML)
  */
 
-import { GENDER_LABELS, formatGenderSingle } from './capabilityResolver.js';
+import { GENDER_LABELS, formatGenderSingle, formatVoiceDisplayName } from './capabilityResolver.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -136,8 +136,14 @@ export function createFieldEditor(dialogEl) {
           btn.disabled = true;
           btn.classList.add('is-unavailable');
         }
-        const mainLine = el('span', 'vk-opt-label', opt.label);
-        btn.append(mainLine);
+        const mainRow = el('span', 'vk-opt-main');
+        if (spec.showCheckmark) {
+          const check = el('span', 'vk-opt-check', isSelected ? '✓' : '');
+          check.setAttribute('aria-hidden', 'true');
+          mainRow.append(check);
+        }
+        mainRow.append(el('span', 'vk-opt-label', opt.label));
+        btn.append(mainRow);
         const subText = isDisabled ? opt.reason || 'Indisponible' : opt.description || opt.reason || '';
         if (subText) {
           btn.append(el('small', 'vk-opt-sub', subText));
@@ -176,7 +182,7 @@ export function createFieldEditor(dialogEl) {
           btn.setAttribute('aria-pressed', String(v.id === spec.value));
 
           const topRow = el('span', 'vk-opt-row');
-          topRow.append(el('span', 'vk-opt-label', v.id));
+          topRow.append(el('span', 'vk-opt-label', formatVoiceDisplayName(v.id)));
           topRow.append(el('span', 'vk-opt-tag', formatGenderSingle(v.gender)));
           btn.append(topRow);
 
@@ -333,8 +339,82 @@ export function createFieldEditor(dialogEl) {
     }
   }
 
+  function openConfirm({ title, message, confirmLabel = 'Confirmer', cancelLabel = 'Annuler', onConfirm }, anchorEl) {
+    if (!dialogEl) return;
+    const parts = ensureStructure();
+    if (!parts) return;
+
+    const { titleEl, hintEl, bodyEl } = parts;
+    restoreFocusEl = anchorEl || document.activeElement;
+    dialogEl.classList.remove('vk-dialog-wide');
+    titleEl.textContent = title || 'Confirmation';
+    hintEl.textContent = '';
+    hintEl.hidden = true;
+    bodyEl.replaceChildren();
+
+    bodyEl.append(el('p', 'vk-confirm-msg', message || ''));
+
+    const actions = el('div', 'vk-dialog-actions');
+    const confirmBtn = el('button', 'vk-btn-primary', confirmLabel);
+    confirmBtn.type = 'button';
+    confirmBtn.addEventListener('click', () => {
+      closeEditor(true);
+      if (typeof onConfirm === 'function') onConfirm();
+    });
+
+    const cancelBtn = el('button', 'vk-btn-ghost', cancelLabel);
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', () => closeEditor(true));
+
+    actions.append(confirmBtn, cancelBtn);
+    bodyEl.append(actions);
+
+    if (dialogEl.open) dialogEl.close();
+    dialogEl.showModal();
+    positionNearAnchor(anchorEl);
+    confirmBtn.focus({ preventScroll: true });
+  }
+
+  function openHelp({ title, summary, more }, anchorEl) {
+    if (!dialogEl) return;
+    const parts = ensureStructure();
+    if (!parts) return;
+
+    const { titleEl, hintEl, bodyEl } = parts;
+    restoreFocusEl = anchorEl || document.activeElement;
+    dialogEl.classList.toggle('vk-dialog-wide', Boolean(more));
+    titleEl.textContent = title || 'Aide';
+    hintEl.textContent = '';
+    hintEl.hidden = true;
+    bodyEl.replaceChildren();
+
+    if (summary) {
+      bodyEl.append(el('p', 'vk-help-text', summary));
+    }
+
+    if (more) {
+      const details = el('details', 'vk-help-more');
+      details.append(el('summary', '', 'En savoir plus'));
+      const paragraphs = Array.isArray(more) ? more : [more];
+      paragraphs.forEach((line) => details.append(el('p', '', line)));
+      bodyEl.append(details);
+    }
+
+    const closeBtn = el('button', 'vk-dialog-cancel', 'Fermer');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => closeEditor(true));
+    bodyEl.append(closeBtn);
+
+    if (dialogEl.open) dialogEl.close();
+    dialogEl.showModal();
+    positionNearAnchor(anchorEl);
+    closeBtn.focus({ preventScroll: true });
+  }
+
   return {
     open,
+    openConfirm,
+    openHelp,
     close: closeEditor,
   };
 }

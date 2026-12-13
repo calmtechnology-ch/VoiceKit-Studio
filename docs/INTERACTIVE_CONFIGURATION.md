@@ -1,4 +1,4 @@
-# Configuration interactive — VoiceKit-Studio v0.2.0
+# Configuration interactive — VoiceKit-Studio v0.2.0.1
 
 ## 1. Principe général
 
@@ -12,15 +12,17 @@ L'utilisateur lit une phrase naturelle et clique directement sur les mots en jau
 
 ---
 
-## 2. Les 7 onglets du Mode Simple
+## 2. Les 7 onglets du Mode Simple (v0.2.0.1)
 
-1. **Conversation** : fournisseur IA (`Gemini` / `OpenAI`), langue, voix (avec filtre de genre et bouton haut-parleur 🔊 pour écoute réelle via `voicePreview.js`), style, ton et accent optionnel.
-2. **Personnalité** : nom de l'assistant, rôle, ton, longueur des réponses, consigne principale (éditeur multiligne avec compteur de caractères `N / 1500`), accès rapide aux 6 profils préconfigurés, section dépliable des instructions effectives et avertissement `promptRequiresReboot`.
-3. **Écoute** : mode Push-to-Talk à 2 clics (`je touche l'écran` / `je touche à nouveau l'écran`), durées minimale/maximale de parole, seuil de rejet du silence (RMS), bouton `Valeurs recommandées VoiceKit` (`RECOMMENDED_MIC_CONFIG`). Les modes non supportés (Wake Word, maintien, arrêt automatique après silence) apparaissent explicitement indisponibles avec explication.
-4. **Audio** : voix + bouton 🔊, volume (curseur `0–100 %`), activation/muet du haut-parleur, phrase de test personnalisable, bouton `Test du haut-parleur (bip matériel)` (`test_tone`) et niveau microphone réel (`micLevelRms`).
-5. **Actions** : écran sobre signalant que les actions personnalisées ne sont pas encore disponibles dans cette version du firmware, avec un aperçu illustratif clairement marqué non disponible.
-6. **Connexion** : phrases en lecture seule alimentées exclusivement par les données réelles du CoreS3 (carte, USB, version firmware, version VoiceKit, Wi-Fi, RSSI, disponibilité Gemini/OpenAI, session IA) + actions `Connecter` / `Déconnecter` / `Actualiser`. Aucun secret n'est jamais exposé.
-7. **Avancé** : sections dépliables pour les paramètres VAD avancés, instructions système effectives, diagnostics et mémoire temps réel, journaux série récents, import/export JSON et bouton direct **« Ouvrir le mode Expert »**.
+Chaque onglet dispose d'un bouton d'aide contextuelle `ⓘ` donnant une explication courte en langage naturel, accompagnée d'une section dépliable « En savoir plus » pour les détails techniques et les limitations du firmware.
+
+1. **Conversation** : phrase épurée reliant fournisseur (`Gemini` / `OpenAI`), langue, voix (noms lisibles `Alloy`, `Kore`, avec filtre de genre et bouton haut-parleur 🔊 pour écoute réelle via `voicePreview.js`) et ton. Une section dépliable « Style et accent » permet d'ajuster finement le style vocal et l'accent optionnel.
+2. **Personnalité** : le sélecteur de profil est intégré comme premier paramètre interactif de la phrase (*« Je veux que mon assistant soit [mon assistant personnel Oscar ▾]. »*), réutilisant les 6 profils JSON via `profilesManager` avec coche `✓`, description et confirmation uniquement en cas de risque d'écrasement de modifications manuelles. Un badge discret signale `Profil <nom> modifié` lorsqu'un profil a été ajusté localement.
+3. **Écoute** : phrase en langage naturel sans jargon technique (`RMS`, `ms`) ; déclenchement unique (Push-to-Talk à deux appuis) affiché en texte normal, durée maximale en secondes, filtrage du silence `normal` (valeurs recommandées VoiceKit) ou `personnalisé`, avec section dépliable « Réglages détaillés » pour les seuils exacts.
+4. **Audio** : voix + bouton 🔊, volume (curseur `0–100 %` avec prévisualisation), activation/coupure du haut-parleur, phrase de test personnalisable et bouton `Tester le haut-parleur` (`test_tone`).
+5. **Actions** : message clair indiquant que les actions personnalisées seront disponibles dans une prochaine version, accompagné d'un aperçu visuel non interactif.
+6. **Connexion** : phrases en langage naturel reflétant l'état réel USB, Wi-Fi et disponibilité des services Gemini/OpenAI, + section dépliable « Informations techniques » (RSSI en dBm, versions firmware/VoiceKit/protocole, session, modèles et note sécurité `secrets.h`).
+7. **Avancé** : sections dépliables dédiées (`Réglages détaillés du microphone`, `Instructions système`, `Diagnostics`, `Mémoire`, `Journaux`, `Import, export et restauration`) et bouton direct **« Ouvrir le mode Expert »**.
 
 ---
 
@@ -28,15 +30,16 @@ L'utilisateur lit une phrase naturelle et clique directement sur les mots en jau
 
 ```text
 public/js/simple/
-├── capabilityResolver.js   # Capacités réelles (connecté vs hors ligne), bascule Gemini <-> OpenAI
-├── fieldEditor.js          # Fenêtre contextuelle <dialog> (select, voice, text, textarea, range, number, boolean)
+├── capabilityResolver.js   # Capacités réelles (connecté vs hors ligne), bascule Gemini <-> OpenAI, noms lisibles
+├── profileHelper.js        # Formulations naturelles des profils, détection de modification, confirmation, filtrage silence
+├── fieldEditor.js          # Fenêtre contextuelle <dialog> (select, voice, text, textarea, range, confirm, aide ⓘ)
 ├── sentenceRenderer.js     # Rendu DOM pur (zéro innerHTML) + évaluation déclarative testable
-├── sentenceDefinitions.js  # Définition des 7 onglets reliée aux champs réels de StudioConfig
+├── sentenceDefinitions.js  # Définition des 7 onglets simplifiés + contenus d'aide contextuelle ⓘ
 ├── livePanel.js            # Panneau CoreS3 en direct (getContextualButtonSpec + computeConfigActionStates)
-└── simpleView.js           # En-tête, onglets, compléments d'onglets et orchestration du Mode Simple
+└── simpleView.js           # En-tête compact, onglets, compléments d'onglets et orchestration du Mode Simple
 
 public/css/
-└── simple-mode.css         # Identité visuelle #08686f / #E1FF67, responsive clamp(), scopé body.mode-simple
+└── simple-mode.css         # Identité visuelle #08686f / #E1FF67, cascade :where(), en-tête compact, scopé body.mode-simple
 ```
 
 ### Garanties de sécurité et de synchronisation

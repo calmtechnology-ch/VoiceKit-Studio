@@ -60,7 +60,7 @@ export function createDiagnosticsManager() {
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        application: 'VoiceKit-Studio v0.2.0',
+        application: 'VoiceKit-Studio v0.2.0.1',
         usbConnection: connectionState || 'disconnected',
         deviceInfo: deviceInfo || null,
         activeConfigSummary: safeConfig,

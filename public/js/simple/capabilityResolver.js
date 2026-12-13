@@ -62,6 +62,12 @@ export function formatProviderName(provider) {
   return (canonical && PROVIDER_DISPLAY_LABELS[canonical]) || provider || '—';
 }
 
+export function formatVoiceDisplayName(voiceId) {
+  const raw = String(voiceId || '').trim();
+  if (!raw) return '—';
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
 export function formatLanguageSentence(code) {
   return LANGUAGE_SENTENCE_LABELS[code] || code || '—';
 }
@@ -102,29 +108,29 @@ export function resolveCapabilities(state = {}) {
     {
       value: 'gemini',
       label: 'Gemini',
-      description: caps?.providers?.gemini?.label || 'Google Gemini Live',
+      description: 'Service vocal Google Gemini',
       model: caps?.providers?.gemini?.model || 'models/gemini-2.5-flash-native-audio-latest',
       available: geminiAvailable !== false,
       verified: catalogVerified,
       reason:
         geminiAvailable === false
-          ? 'Clé API Gemini absente dans firmware/include/secrets.h'
+          ? 'Service indisponible (clé absente sur le CoreS3)'
           : !catalogVerified
-          ? 'Catalogue local (non vérifié hors connexion)'
+          ? 'Disponible hors connexion (vérifié à la connexion)'
           : '',
     },
     {
       value: 'openai',
       label: 'OpenAI',
-      description: caps?.providers?.openai?.label || 'OpenAI Realtime',
+      description: 'Service vocal OpenAI',
       model: caps?.providers?.openai?.model || 'gpt-realtime-2.1-mini',
       available: openaiAvailable !== false,
       verified: catalogVerified,
       reason:
         openaiAvailable === false
-          ? 'Clé API OpenAI absente dans firmware/include/secrets.h'
+          ? 'Service indisponible (clé absente sur le CoreS3)'
           : !catalogVerified
-          ? 'Catalogue local (non vérifié hors connexion)'
+          ? 'Disponible hors connexion (vérifié à la connexion)'
           : '',
     },
   ];
@@ -242,7 +248,7 @@ export function applyProviderSwitch(draftConfig, rawProvider, voiceCatalog = DEF
   }
 
   const notice = voiceAdapted
-    ? `Fournisseur ${formatProviderName(canonical)} sélectionné · Voix adaptée automatiquement à ${nextConfig.voice}. Clique sur Essayer ou Enregistrer pour appliquer.`
+    ? `Fournisseur ${formatProviderName(canonical)} sélectionné · Voix adaptée à ${formatVoiceDisplayName(nextConfig.voice)}. Clique sur Essayer ou Enregistrer pour appliquer.`
     : previousProvider !== canonical
     ? `Fournisseur ${formatProviderName(canonical)} sélectionné. Clique sur Essayer ou Enregistrer pour appliquer.`
     : '';

@@ -1,5 +1,5 @@
 /**
- * Contrôleur principal de VoiceKit-Studio v0.2.0 (Modes Simple & Expert partagés).
+ * Contrôleur principal de VoiceKit-Studio v0.2.0.1 (Modes Simple & Expert partagés).
  */
 
 import {
@@ -19,6 +19,10 @@ import {
 import { createDiagnosticsManager } from './diagnostics.js';
 import { createProfilesManager } from './profiles.js';
 import { createSerialClient } from './serialClient.js';
+import {
+  applyNormalSilenceFiltering,
+  buildDraftFromProfile,
+} from './simple/profileHelper.js';
 import { createSimpleView } from './simple/simpleView.js';
 import { renderActiveTab, renderChrome } from './ui.js';
 import { createVoicePreviewController } from './voicePreview.js';
@@ -393,7 +397,7 @@ async function handleApplyConfig(partialPatch = null) {
       if (resp.data?.promptRequiresReboot) {
         showAlert(
           'warning',
-          'Réglages appliqués pour essai. Enregistrez puis redémarrez le CoreS3 pour activer les nouvelles instructions conversationnelles.',
+          'Réglages appliqués pour essai. Enregistre puis redémarre le CoreS3 pour activer les nouvelles instructions.',
           9000
         );
       } else if (resp.data?.async) {
@@ -439,7 +443,7 @@ async function handleSaveConfig() {
     if (state.promptRequiresReboot) {
       showAlert(
         'warning',
-        "Configuration enregistrée sur le CoreS3. Redémarrez l'appareil pour activer les nouvelles instructions conversationnelles.",
+        "Configuration enregistrée sur le CoreS3. Redémarre l'appareil pour activer les nouvelles instructions.",
         9000
       );
     } else {
@@ -570,9 +574,13 @@ function markOfflineDraftIfDisconnected() {
 function loadProfileByIndex(idx) {
   const item = state.profilesManager.getAllProfiles()[idx];
   if (!item) return;
-  state.draftConfig = cloneConfig(item.config);
+  const { nextConfig, voiceAdapted } = buildDraftFromProfile(item.config, state.voiceCatalog);
+  state.draftConfig = nextConfig;
   markOfflineDraftIfDisconnected();
-  showAlert('info', `Profil « ${item.config.profileName} » chargé. Clique sur Essayer ou Enregistrer.`);
+  const msg = voiceAdapted
+    ? `Profil « ${item.config.profileName} » chargé (voix adaptée à ${nextConfig.voice}). Tes modifications sont prêtes à être essayées.`
+    : `Profil « ${item.config.profileName} » chargé. Tes modifications sont prêtes à être essayées.`;
+  showAlert('info', msg);
   renderAll();
 }
 
@@ -590,12 +598,6 @@ function bindEvents() {
   document.getElementById('simple-btn-restore')?.addEventListener('click', handleRestoreConfig);
   document.getElementById('simple-voice-btn')?.addEventListener('click', handleContextualMainButton);
   document.getElementById('simple-device')?.addEventListener('click', handleContextualMainButton);
-  document.getElementById('simple-profile-select')?.addEventListener('change', (e) => {
-    const raw = e.target.value;
-    if (raw === '__current__') return;
-    const idx = Number(raw);
-    if (Number.isInteger(idx)) loadProfileByIndex(idx);
-  });
 
   // Navigation (Mode Expert)
   document.getElementById('nav-menu').addEventListener('click', (e) => {
@@ -959,9 +961,16 @@ async function init() {
       resetMicDefaults: () => {
         state.draftConfig.mic = { ...RECOMMENDED_MIC_CONFIG };
         markOfflineDraftIfDisconnected();
-        showAlert('info', 'Valeurs microphone recommandées chargées. Clique sur Essayer ou Enregistrer.');
+        showAlert('info', 'Valeurs microphone recommandées chargées. Tes modifications sont prêtes à être essayées.');
         renderAll();
       },
+      resetSilenceFiltering: () => {
+        state.draftConfig.mic = applyNormalSilenceFiltering(state.draftConfig.mic);
+        markOfflineDraftIfDisconnected();
+        showAlert('info', 'Filtrage du silence réglé sur normal. Tes modifications sont prêtes à être essayées.');
+        renderAll();
+      },
+      restoreConfig: () => handleRestoreConfig(),
       loadProfileByIndex,
       toggleConnect: () => handleConnectToggle(),
       refreshFromDevice: async () => {
@@ -1007,7 +1016,7 @@ async function init() {
   if (!serial.isSupported()) {
     showAlert(
       'warning',
-      'Web Serial API non détectée. Ouvrez http://127.0.0.1:3000 dans Google Chrome ou Microsoft Edge sur PC.',
+      'Web Serial API non détectée. Ouvre http://127.0.0.1:3000 dans Google Chrome ou Microsoft Edge sur PC.',
       0
     );
   }

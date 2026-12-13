@@ -1,5 +1,5 @@
 /**
- * Vue principale du Mode Simple (VoiceKit Studio v0.2.0 — Interactive Configuration).
+ * Vue principale du Mode Simple (VoiceKit Studio v0.2.0.1 — Interactive Configuration).
  * Partage strictement le même état, le même client série, les mêmes validations,
  * les mêmes profils et les mêmes diagnostics que le Mode Expert.
  */
@@ -7,6 +7,7 @@
 import {
   RECOMMENDED_MIC_CONFIG,
   buildEffectivePromptPreview,
+  computeConfigActionStates,
   configsEqual,
 } from '../configuration.js';
 import {
@@ -15,10 +16,19 @@ import {
 } from './capabilityResolver.js';
 import { createFieldEditor } from './fieldEditor.js';
 import { ensureWaveBars, renderSimpleLivePanel } from './livePanel.js';
-import { SIMPLE_TABS, getSentenceTokensForTab } from './sentenceDefinitions.js';
+import {
+  getActiveProfileStatus,
+  shouldConfirmProfileSwitch,
+} from './profileHelper.js';
+import {
+  SIMPLE_TABS,
+  STYLE_OPTIONS,
+  getSentenceTokensForTab,
+  getTabHelpContent,
+} from './sentenceDefinitions.js';
 import { renderSentence } from './sentenceRenderer.js';
 
-const LOGO_WAVE_HEIGHTS = [12, 25, 38, 20, 29, 12];
+const LOGO_WAVE_HEIGHTS = [10, 20, 30, 16, 24, 10];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -47,6 +57,17 @@ function formatUptime(ms) {
 export function createSimpleView({ actions }) {
   const fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
   let volumeDebounceTimer = null;
+  let lastRenderState = null;
+  let lastRenderCaps = null;
+
+  const helpBtn = document.getElementById('simple-help-btn');
+  if (helpBtn) {
+    helpBtn.addEventListener('click', () => {
+      if (!lastRenderState) return;
+      const help = getTabHelpContent(lastRenderState.simpleTab, lastRenderCaps || {});
+      fieldEditor.openHelp(help, helpBtn);
+    });
+  }
 
   function getLiveElements() {
     return {
@@ -66,9 +87,57 @@ export function createSimpleView({ actions }) {
     };
   }
 
-  function handleFieldCommit(state, token, newValue) {
+  function openListeningDetails() {
+    const details = document.getElementById('simple-listening-details');
+    if (details) {
+      details.open = true;
+      details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  function handleFieldCommit(state, token, newValue, anchorEl) {
     const field = token.field;
-    if (!field || field === 'interactionEnd') return;
+    if (!field) return;
+
+    if (field === 'profileSelection') {
+      const idx = Number(newValue);
+      const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+      const target = profiles[idx];
+      if (!target) return;
+
+      if (shouldConfirmProfileSwitch(state, target.config)) {
+        // Ouvrir la confirmation après fermeture de l'éditeur courant
+        requestAnimationFrame(() => {
+          fieldEditor.openConfirm(
+            {
+              title: 'Changer de profil',
+              message: `Charger le profil ${target.config.profileName} remplacera certains de tes réglages actuels.`,
+              confirmLabel: 'Charger le profil',
+              cancelLabel: 'Annuler',
+              onConfirm: () => actions.loadProfileByIndex(idx),
+            },
+            anchorEl
+          );
+        });
+        return;
+      }
+
+      actions.loadProfileByIndex(idx);
+      return;
+    }
+
+    if (field === 'silenceFiltering') {
+      if (newValue === 'normal') {
+        actions.resetSilenceFiltering();
+      } else {
+        actions.setSimpleNotice(
+          'Ajuste tes réglages personnalisés dans « Réglages détaillés » ci-dessous.',
+          'info'
+        );
+        requestAnimationFrame(() => openListeningDetails());
+      }
+      return;
+    }
 
     if (field === 'provider') {
       const result = applyProviderSwitch(state.draftConfig, newValue, state.voiceCatalog);
@@ -89,7 +158,7 @@ export function createSimpleView({ actions }) {
       const vol = Math.max(0, Math.min(100, Math.round(Number(newValue))));
       actions.updateDraftField('volume', vol, {
         alsoUnmute: true,
-        notice: `Volume réglé à ${vol} %. Clique sur Essayer ou Enregistrer pour appliquer durablement.`,
+        notice: `Volume réglé à ${vol} %. Tes modifications sont prêtes à être essayées.`,
       });
       return;
     }
@@ -98,7 +167,7 @@ export function createSimpleView({ actions }) {
       const muted = Boolean(newValue);
       actions.updateDraftField('muted', muted, {
         immediateAudioPatch: state.connectionState === 'connected' ? { muted } : null,
-        notice: muted ? 'Haut-parleur réglé sur muet.' : 'Haut-parleur activé.',
+        notice: muted ? 'Son du haut-parleur coupé.' : 'Son du haut-parleur activé.',
       });
       return;
     }
@@ -122,6 +191,7 @@ export function createSimpleView({ actions }) {
       type: token.type,
       label: token.label,
       hint: token.hint,
+      showCheckmark: Boolean(token.showCheckmark),
       value,
       options,
       min: token.min,
@@ -141,7 +211,7 @@ export function createSimpleView({ actions }) {
               }, 140);
             }
           : null,
-      onCommit: (nextVal) => handleFieldCommit(state, token, nextVal),
+      onCommit: (nextVal) => handleFieldCommit(state, token, nextVal, anchorEl),
     };
 
     fieldEditor.open(spec, anchorEl);
@@ -161,65 +231,42 @@ export function createSimpleView({ actions }) {
     if (btnSimple) btnSimple.setAttribute('aria-pressed', String(state.uiMode === 'simple'));
     if (btnExpert) btnExpert.setAttribute('aria-pressed', String(state.uiMode === 'expert'));
 
-    // Sélecteur de profil dans l'en-tête
-    const profileSel = document.getElementById('simple-profile-select');
-    if (profileSel) {
-      const profiles = state.profilesManager.getAllProfiles();
-      const currentName = state.draftConfig.profileName;
-      const frag = document.createDocumentFragment();
-      let matched = false;
-      profiles.forEach((item, idx) => {
-        const opt = document.createElement('option');
-        opt.value = String(idx);
-        opt.textContent = item.builtIn ? item.config.profileName : `${item.config.profileName} (local)`;
-        if (item.config.profileName === currentName && !matched) {
-          opt.selected = true;
-          matched = true;
-        }
-        frag.appendChild(opt);
-      });
-      if (!matched) {
-        const customOpt = document.createElement('option');
-        customOpt.value = '__current__';
-        customOpt.textContent = `${currentName || 'Personnalisé'} (actif)`;
-        customOpt.selected = true;
-        frag.prepend(customOpt);
-      }
-      profileSel.replaceChildren(frag);
-    }
-
-    // État USB réel
+    // État USB réel (compact)
     const usbEl = document.getElementById('simple-usb-status');
     if (usbEl) {
-      usbEl.textContent = connected
-        ? 'CoreS3 connecté'
-        : connecting
-        ? 'Connexion en cours'
-        : 'CoreS3 déconnecté';
+      usbEl.textContent = connecting ? 'Connexion…' : 'CoreS3';
       usbEl.dataset.tone = connected ? 'good' : connecting ? 'warn' : 'off';
+      usbEl.title = connected
+        ? 'CoreS3 connecté par USB'
+        : connecting
+        ? 'Connexion USB en cours…'
+        : 'CoreS3 déconnecté';
     }
 
-    // État Wi-Fi réel
+    // État Wi-Fi réel (RSSI dBm dans l'infobulle)
     const wifiEl = document.getElementById('simple-wifi-status');
     if (wifiEl) {
+      wifiEl.textContent = 'Wi-Fi';
       if (!connected || !ds) {
-        wifiEl.textContent = 'Wi-Fi non lu';
         wifiEl.dataset.tone = 'off';
+        wifiEl.title = 'Connecte le CoreS3 pour lire l’état Wi-Fi';
       } else if (ds.wifiConnected) {
-        wifiEl.textContent = `Wi-Fi connecté (${ds.rssiDbm} dBm)`;
         wifiEl.dataset.tone = 'good';
+        wifiEl.title = `Wi-Fi connecté (${ds.rssiDbm} dBm)`;
       } else {
-        wifiEl.textContent = 'Wi-Fi indisponible';
         wifiEl.dataset.tone = 'warn';
+        wifiEl.title = ds.wifiConfigured ? 'Wi-Fi indisponible' : 'Wi-Fi non configuré';
       }
     }
 
-    // Bouton Connecter / Déconnecter
+    // Bouton Connecter / Déconnecter (style primaire ou secondaire ghost explicite)
     const connectBtn = document.getElementById('simple-btn-connect');
     if (connectBtn) {
-      connectBtn.textContent = connected ? 'Déconnecter' : connecting ? 'Connexion…' : 'Connecter le CoreS3';
+      connectBtn.textContent = connected ? 'Déconnecter' : connecting ? 'Connexion…' : 'Connecter';
+      connectBtn.title = connected ? 'Déconnecter le CoreS3' : 'Connecter le CoreS3 en USB';
       connectBtn.disabled = connecting;
       connectBtn.classList.toggle('vk-btn-primary', !connected);
+      connectBtn.classList.toggle('vk-btn-ghost', connected);
     }
   }
 
@@ -238,6 +285,35 @@ export function createSimpleView({ actions }) {
     nav.replaceChildren(frag);
   }
 
+  function buildMicDetailsGrid(cfg) {
+    const vadGrid = el('div', 'vk-adv-grid');
+    const vadFields = [
+      ['minCaptureDurationMs', 'Durée min. capture (ms)', 150, 2000, 25],
+      ['minConsecutiveSpeechMs', 'Segment continu min. (ms)', 60, 1000, 10],
+      ['silenceValidationMs', 'Durée validation silence (ms)', 400, 4000, 100],
+      ['speechThresholdFloorRms', 'Seuil silence (RMS)', 100, 2500, 20],
+      ['minSpeechDurationMs', 'Durée min. parole (ms)', 100, 2000, 25],
+      ['maxRecordDurationMs', 'Durée max. capture (ms)', 3000, 30000, 500],
+    ];
+    vadFields.forEach(([key, label, min, max, step]) => {
+      const wrap = el('label', 'vk-adv-field');
+      wrap.append(el('span', '', label));
+      const input = el('input', 'vk-adv-input');
+      input.type = 'number';
+      input.min = String(min);
+      input.max = String(max);
+      input.step = String(step);
+      input.value = String(cfg.mic[key]);
+      input.addEventListener('change', () => {
+        const v = Math.round(Number(input.value));
+        if (Number.isFinite(v)) actions.updateMicField(key, v);
+      });
+      wrap.append(input);
+      vadGrid.append(wrap);
+    });
+    return vadGrid;
+  }
+
   function renderTabExtras(state, caps) {
     const extras = document.getElementById('simple-tab-extras');
     if (!extras) return;
@@ -254,7 +330,7 @@ export function createSimpleView({ actions }) {
         const label =
           state.voicePreviewPhase === 'preparing'
             ? ds?.state === 'AI_CONNECTING'
-              ? 'Connexion au fournisseur IA avant lecture…'
+              ? 'Connexion au fournisseur vocal avant lecture…'
               : 'Préparation de la voix sur le CoreS3…'
             : 'Lecture vocale en cours sur le CoreS3…';
         bar.append(el('span', '', label));
@@ -265,114 +341,105 @@ export function createSimpleView({ actions }) {
         extras.append(bar);
       }
 
-      const note = el(
-        'p',
-        'vk-subtle-note',
-        caps.catalogVerified
-          ? 'Le fournisseur et la voix sont natifs VoiceKit ; la langue, le style, le ton et l’accent sont transmis en directives vocales.'
-          : 'Catalogue local affiché hors connexion (non vérifié sur le matériel). Connecte le CoreS3 pour vérifier les clés API et les voix.'
-      );
-      extras.append(note);
+      // Option discrète pour style et accent si l'utilisateur souhaite les ajuster
+      const styleDetails = el('details', 'vk-details');
+      styleDetails.append(el('summary', '', 'Style et accent'));
+      const grid = el('div', 'vk-adv-grid');
+
+      const styleWrap = el('label', 'vk-adv-field');
+      styleWrap.append(el('span', '', 'Style vocal'));
+      const styleSel = el('select', 'vk-adv-input');
+      STYLE_OPTIONS.forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        o.selected = opt.value === cfg.style;
+        styleSel.append(o);
+      });
+      styleSel.addEventListener('change', () => actions.updateDraftField('style', styleSel.value));
+      styleWrap.append(styleSel);
+
+      const accentWrap = el('label', 'vk-adv-field');
+      accentWrap.append(el('span', '', 'Accent souhaité (optionnel)'));
+      const accentInput = el('input', 'vk-adv-input');
+      accentInput.type = 'text';
+      accentInput.maxLength = 64;
+      accentInput.placeholder = 'Ex. suisse romand, britannique doux…';
+      accentInput.value = cfg.accent || '';
+      accentInput.addEventListener('change', () => actions.updateDraftField('accent', accentInput.value.trim()));
+      accentWrap.append(accentInput);
+
+      grid.append(styleWrap, accentWrap);
+      styleDetails.append(grid);
+      extras.append(styleDetails);
       return;
     }
 
     if (tab === 'personality') {
-      // Bandeau redémarrage nécessaire si prompt modifié ou flag firmware actif
+      // Avertissement important : redémarrage nécessaire après modification des instructions
       const promptDiffersFromApplied =
         Boolean(state.appliedConfig) && (cfg.systemPrompt || '') !== (state.appliedConfig.systemPrompt || '');
       if (state.promptRequiresReboot || promptDiffersFromApplied) {
         const warn = el(
           'div',
           'vk-inline-banner is-warn',
-          'Enregistre les réglages puis redémarre le CoreS3 pour activer cette personnalité en conversation (limitation VoiceKit v0.6.7.2).'
+          'Enregistre tes réglages puis redémarre le CoreS3 pour activer ces nouvelles instructions en conversation.'
         );
         extras.append(warn);
       }
 
-      // Accès rapide aux 6 profils existants (+ profils personnalisés)
-      const strip = el('div', 'vk-profile-strip');
-      strip.append(el('span', 'vk-strip-label', 'Profils rapides :'));
-      const profiles = state.profilesManager.getAllProfiles();
-      profiles.forEach((item, idx) => {
-        const pBtn = el('button', 'vk-chip-btn', item.config.profileName);
-        pBtn.type = 'button';
-        pBtn.setAttribute('aria-pressed', String(item.config.profileName === cfg.profileName));
-        pBtn.addEventListener('click', () => actions.loadProfileByIndex(idx));
-        strip.append(pBtn);
-      });
-      extras.append(strip);
+      // Indicateur si le profil sélectionné a été modifié localement
+      const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+      const profileStatus = getActiveProfileStatus(cfg, profiles);
+      if (profileStatus.isModified) {
+        extras.append(el('span', 'vk-profile-modified-badge', profileStatus.modifiedLabel));
+      }
 
-      // Section dépliable : prompt effectif
+      // Section dépliable : instructions complètes transmises
       const details = el('details', 'vk-details');
-      details.append(el('summary', '', 'Consulter les instructions système effectives'));
-      const pre = el('pre', 'vk-prompt-box', buildEffectivePromptPreview(cfg));
-      details.append(pre);
+      details.append(el('summary', '', 'Voir les instructions complètes'));
+      details.append(el('pre', 'vk-prompt-box', buildEffectivePromptPreview(cfg)));
       extras.append(details);
       return;
     }
 
     if (tab === 'listening') {
-      const row = el('div', 'vk-extra-row');
+      const details = el('details', 'vk-details');
+      details.id = 'simple-listening-details';
+      details.append(el('summary', '', 'Réglages détaillés'));
+      details.append(buildMicDetailsGrid(cfg));
+
       const recBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Valeurs recommandées VoiceKit');
       recBtn.type = 'button';
       recBtn.disabled = configsEqual({ ...cfg, mic: { ...RECOMMENDED_MIC_CONFIG } }, cfg);
       recBtn.addEventListener('click', () => actions.resetMicDefaults());
-      row.append(recBtn);
-      extras.append(row);
-
-      extras.append(
-        el(
-          'p',
-          'vk-subtle-note',
-          'Le rejet du silence filtre localement les captures vides après le 2e appui (ce n’est pas une détection automatique de fin de phrase). Les modes Wake Word, conversation continue et maintien du bouton ne sont pas encore supportés par ce firmware.'
-        )
-      );
+      details.append(recBtn);
+      extras.append(details);
       return;
     }
 
     if (tab === 'audio') {
       const row = el('div', 'vk-extra-row');
-      const toneBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Test du haut-parleur (bip matériel)');
+      const toneBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Tester le haut-parleur');
       toneBtn.type = 'button';
       toneBtn.disabled = !connected;
+      toneBtn.title = connected
+        ? 'Joue un bip de test sur le haut-parleur du CoreS3.'
+        : 'Connecte le CoreS3 pour tester le haut-parleur.';
       toneBtn.addEventListener('click', () => actions.testTone());
       row.append(toneBtn);
-
-      const rms = connected && ds ? ds.micLevelRms || 0 : null;
-      const rmsText =
-        rms === null
-          ? 'Niveau micro : hors ligne'
-          : `Niveau micro réel : ${rms} RMS${ds?.micClipping ? ' (SATURATION)' : ''}`;
-      const rmsSpan = el('span', 'vk-rms-pill', rmsText);
-      if (connected && ds?.micClipping) rmsSpan.classList.add('is-warn');
-      row.append(rmsSpan);
       extras.append(row);
-
-      extras.append(
-        el(
-          'p',
-          'vk-subtle-note',
-          'Note : VoiceKit v0.6.7.2 ne propose ni réglage natif de vitesse de parole ni gain matériel du microphone ES7210.'
-        )
-      );
       return;
     }
 
     if (tab === 'actions') {
       const preview = el('div', 'vk-future-card');
-      preview.append(el('span', 'vk-future-tag', 'Aperçu futur · Non disponible'));
+      preview.append(el('span', 'vk-future-tag', 'Aperçu · Prochaine version'));
       preview.append(
         el(
           'p',
           'vk-future-example',
-          'Exemple envisagé : « Quand je dis “Allume la lumière”, le CoreS3 doit activer une sortie et répondre “C’est fait”. »'
-        )
-      );
-      preview.append(
-        el(
-          'p',
-          'vk-subtle-note',
-          'Aucune sortie GPIO, commande MQTT ou règle domotique n’est exposée par le firmware actuel. Cette rubrique est réservée aux évolutions futures.'
+          'Quand je dis « Allume la lumière », mon assistant allume la lumière.'
         )
       );
       extras.append(preview);
@@ -381,88 +448,85 @@ export function createSimpleView({ actions }) {
 
     if (tab === 'connection') {
       const row = el('div', 'vk-extra-row');
-      const connBtn = el('button', 'vk-btn-primary vk-btn-sm', connected ? 'Déconnecter' : 'Connecter le CoreS3');
+      const connBtn = el(
+        'button',
+        `${connected ? 'vk-btn-ghost' : 'vk-btn-primary'} vk-btn-sm`,
+        connected ? 'Déconnecter' : 'Connecter'
+      );
       connBtn.type = 'button';
       connBtn.addEventListener('click', () => actions.toggleConnect());
       row.append(connBtn);
 
-      const refreshBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Actualiser les informations');
+      const refreshBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Actualiser');
       refreshBtn.type = 'button';
       refreshBtn.disabled = !connected;
       refreshBtn.addEventListener('click', () => actions.refreshFromDevice());
       row.append(refreshBtn);
       extras.append(row);
 
-      extras.append(
+      // Informations techniques déplacées dans une section dépliable
+      const techDetails = el('details', 'vk-details');
+      techDetails.id = 'simple-connection-tech';
+      techDetails.append(el('summary', '', 'Informations techniques'));
+      const grid = el('div', 'vk-kv-grid');
+      const geminiInfo = caps.providers?.find((p) => p.value === 'gemini');
+      const openaiInfo = caps.providers?.find((p) => p.value === 'openai');
+      const techItems = [
+        ['Carte', connected && state.deviceInfo?.board ? state.deviceInfo.board : '—'],
+        ['Signal Wi-Fi (RSSI)', connected && ds?.wifiConnected ? `${ds.rssiDbm} dBm` : '—'],
+        ['Version firmware', connected && state.deviceInfo?.version ? `v${state.deviceInfo.version}` : '—'],
+        ['Version VoiceKit', connected && state.deviceInfo?.voiceKitVersion ? `v${state.deviceInfo.voiceKitVersion}` : '—'],
+        ['Protocole', connected ? state.deviceInfo?.protocolVersion || 'NDJSON v1' : '—'],
+        ['Session IA', connected && ds?.sessionState ? ds.sessionState : '—'],
+        ['Modèle Gemini', geminiInfo?.model || '—'],
+        ['Modèle OpenAI', openaiInfo?.model || '—'],
+      ];
+      techItems.forEach(([k, v]) => {
+        const box = el('div', 'vk-kv-item');
+        box.append(el('span', 'vk-kv-k', k), el('strong', 'vk-kv-v', v));
+        grid.append(box);
+      });
+      techDetails.append(grid);
+      techDetails.append(
         el(
           'p',
           'vk-subtle-note',
-          'Sécurité : les clés API et le mot de passe Wi-Fi restent uniquement dans firmware/include/secrets.h sur le CoreS3 et ne sont jamais transmis au navigateur ni enregistrés dans les profils.'
+          'Sécurité : les clés API et le mot de passe Wi-Fi restent protégés dans firmware/include/secrets.h sur le CoreS3 et ne sont jamais transmis au navigateur.'
         )
       );
+      extras.append(techDetails);
       return;
     }
 
     if (tab === 'advanced') {
-      // 1. Paramètres avancés de capture (VAD)
+      // 1. Réglages détaillés du microphone
       const vadDetails = el('details', 'vk-details');
-      vadDetails.append(el('summary', '', 'Paramètres avancés de capture microphone (VAD)'));
-      const vadGrid = el('div', 'vk-adv-grid');
-      const vadFields = [
-        ['minCaptureDurationMs', 'Durée min. capture (ms)', 150, 2000, 25],
-        ['minConsecutiveSpeechMs', 'Segment continu min. (ms)', 60, 1000, 10],
-        ['silenceValidationMs', 'Durée validation silence (ms)', 400, 4000, 100],
-        ['speechThresholdFloorRms', 'Seuil silence (RMS)', 100, 2500, 20],
-        ['minSpeechDurationMs', 'Durée min. parole (ms)', 100, 2000, 25],
-        ['maxRecordDurationMs', 'Durée max. capture (ms)', 3000, 30000, 500],
-      ];
-      vadFields.forEach(([key, label, min, max, step]) => {
-        const wrap = el('label', 'vk-adv-field');
-        wrap.append(el('span', '', label));
-        const input = el('input', 'vk-adv-input');
-        input.type = 'number';
-        input.min = String(min);
-        input.max = String(max);
-        input.step = String(step);
-        input.value = String(cfg.mic[key]);
-        input.addEventListener('change', () => {
-          const v = Math.round(Number(input.value));
-          if (Number.isFinite(v)) actions.updateMicField(key, v);
-        });
-        wrap.append(input);
-        vadGrid.append(wrap);
-      });
-      vadDetails.append(vadGrid);
+      vadDetails.append(el('summary', '', 'Réglages détaillés du microphone'));
+      vadDetails.append(buildMicDetailsGrid(cfg));
       const resetMicBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Valeurs recommandées VoiceKit');
       resetMicBtn.type = 'button';
       resetMicBtn.addEventListener('click', () => actions.resetMicDefaults());
       vadDetails.append(resetMicBtn);
       extras.append(vadDetails);
 
-      // 2. Instructions système effectives
+      // 2. Instructions système
       const promptDetails = el('details', 'vk-details');
-      promptDetails.append(el('summary', '', 'Instructions système effectives'));
+      promptDetails.append(el('summary', '', 'Instructions système'));
       promptDetails.append(el('pre', 'vk-prompt-box', buildEffectivePromptPreview(cfg)));
       extras.append(promptDetails);
 
-      // 3. Diagnostics & mémoire temps réel
-      const diagDetails = el('details', 'vk-details');
-      diagDetails.append(el('summary', '', 'Diagnostics et mémoire du CoreS3'));
+      // 3. Diagnostics
       const m = state.diagnosticsManager.getMetrics();
+      const diagDetails = el('details', 'vk-details');
+      diagDetails.append(el('summary', '', 'Diagnostics'));
       const diagGrid = el('div', 'vk-kv-grid');
-      const items = [
+      const diagItems = [
         ['Firmware', m ? `v${m.studioVersion}` : '—'],
         ['VoiceKit', m ? `v${m.voiceKitVersion}` : '—'],
-        ['Uptime', m ? formatUptime(m.uptimeMs) : '—'],
-        ['RAM libre', m ? formatBytes(m.freeHeapBytes) : '—'],
-        ['Min RAM libre', m ? formatBytes(m.minFreeHeapBytes) : '—'],
-        ['Plus grand bloc', m ? formatBytes(m.largestFreeBlockBytes) : '—'],
-        ['DMA libre', m ? formatBytes(m.freeDmaBytes) : '—'],
-        ['PSRAM libre', m ? formatBytes(m.freePsramBytes) : '—'],
-        ['Tâches FreeRTOS', m ? String(m.taskCount) : '—'],
+        ['Temps de fonctionnement', m ? formatUptime(m.uptimeMs) : '—'],
         ['Latence réponse', m && m.responseLatencyMs >= 0 ? `${m.responseLatencyMs} ms` : 'N/D'],
       ];
-      items.forEach(([k, v]) => {
+      diagItems.forEach(([k, v]) => {
         const box = el('div', 'vk-kv-item');
         box.append(el('span', 'vk-kv-k', k), el('strong', 'vk-kv-v', v));
         diagGrid.append(box);
@@ -473,16 +537,36 @@ export function createSimpleView({ actions }) {
       refDiag.type = 'button';
       refDiag.disabled = !connected;
       refDiag.addEventListener('click', () => actions.refreshDiagnostics());
-      const expDiag = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter le diagnostic (sans secrets)');
+      const expDiag = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter le diagnostic');
       expDiag.type = 'button';
       expDiag.addEventListener('click', () => actions.exportDiagnostics());
       diagRow.append(refDiag, expDiag);
       diagDetails.append(diagRow);
       extras.append(diagDetails);
 
-      // 4. Journaux série
+      // 4. Mémoire
+      const memDetails = el('details', 'vk-details');
+      memDetails.append(el('summary', '', 'Mémoire'));
+      const memGrid = el('div', 'vk-kv-grid');
+      const memItems = [
+        ['RAM libre', m ? formatBytes(m.freeHeapBytes) : '—'],
+        ['Min RAM libre', m ? formatBytes(m.minFreeHeapBytes) : '—'],
+        ['Plus grand bloc', m ? formatBytes(m.largestFreeBlockBytes) : '—'],
+        ['DMA libre', m ? formatBytes(m.freeDmaBytes) : '—'],
+        ['PSRAM libre', m ? formatBytes(m.freePsramBytes) : '—'],
+        ['Tâches FreeRTOS', m ? String(m.taskCount) : '—'],
+      ];
+      memItems.forEach(([k, v]) => {
+        const box = el('div', 'vk-kv-item');
+        box.append(el('span', 'vk-kv-k', k), el('strong', 'vk-kv-v', v));
+        memGrid.append(box);
+      });
+      memDetails.append(memGrid);
+      extras.append(memDetails);
+
+      // 5. Journaux
       const logDetails = el('details', 'vk-details');
-      logDetails.append(el('summary', '', 'Journaux série récents'));
+      logDetails.append(el('summary', '', 'Journaux'));
       const logList = el('ul', 'vk-log-list');
       const logs = state.diagnosticsManager.getLogs('all').slice(0, 20);
       if (logs.length === 0) {
@@ -496,24 +580,46 @@ export function createSimpleView({ actions }) {
       logDetails.append(logList);
       extras.append(logDetails);
 
-      // 5. Import / Export & Mode Expert
-      const toolsRow = el('div', 'vk-extra-row');
+      // 6. Import, export et restauration
+      const ioDetails = el('details', 'vk-details');
+      ioDetails.append(el('summary', '', 'Import, export et restauration'));
+      const ioRow = el('div', 'vk-extra-row');
       const impBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Importer un profil JSON');
       impBtn.type = 'button';
       impBtn.addEventListener('click', () => actions.importProfile());
       const expBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter la configuration');
       expBtn.type = 'button';
       expBtn.addEventListener('click', () => actions.exportCurrentProfile());
+      const cfgActions = computeConfigActionStates({
+        connected,
+        draftConfig: cfg,
+        appliedConfig: state.appliedConfig,
+        savedConfig: state.savedConfig,
+        syncUncertain: Boolean(state.syncUncertain),
+      });
+      const restBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Restaurer les réglages enregistrés');
+      restBtn.type = 'button';
+      restBtn.disabled = !cfgActions.canRestore || Boolean(state.configBusy);
+      restBtn.addEventListener('click', () => actions.restoreConfig());
+      ioRow.append(impBtn, expBtn, restBtn);
+      ioDetails.append(ioRow);
+      extras.append(ioDetails);
+
+      // Accès direct au mode Expert
+      const toolsRow = el('div', 'vk-extra-row');
       const expertBtn = el('button', 'vk-btn-primary vk-btn-sm', 'Ouvrir le mode Expert');
       expertBtn.type = 'button';
       expertBtn.addEventListener('click', () => actions.setUiMode('expert'));
-      toolsRow.append(impBtn, expBtn, expertBtn);
+      toolsRow.append(expertBtn);
       extras.append(toolsRow);
     }
   }
 
   function render(state) {
     const caps = resolveCapabilities(state);
+    lastRenderState = state;
+    lastRenderCaps = caps;
+
     renderHeader(state);
     renderTabs(state);
 
@@ -534,6 +640,7 @@ export function createSimpleView({ actions }) {
   }
 
   function renderChromeOnly(state) {
+    lastRenderState = state;
     renderHeader(state);
     renderSimpleLivePanel(state, getLiveElements());
   }

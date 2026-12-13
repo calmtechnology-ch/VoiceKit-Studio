@@ -1,5 +1,33 @@
 # Changelog — VoiceKit-Studio
 
+## [0.2.0.1] - 2026-12-13
+
+### Corrigé et amélioré (Simple Mode UX Improvements)
+- **Correction de la cascade CSS et des contrastes (`public/css/simple-mode.css`)** :
+  - Remplacement de `.vk-main button` (spécificité `0,1,1`) par `:where(.vk-main) :where(button)` (spécificité `0,0,0`) afin que les paramètres interactifs `.vk-field` (`#E1FF67`), les boutons principaux `.vk-btn-primary` (`#163B36` sur `#E1FF67`), l'onglet actif et les icônes inline conservent leurs couleurs exactes sans `!important`.
+  - Ajout explicite de la classe secondaire `.vk-btn-ghost` sur le bouton **Déconnecter** lors de la connexion USB (`simpleView.js`), garantissant un rendu translucide arrondi et lisible.
+- **Nouvel en-tête compact (`public/index.html`, `public/css/simple-mode.css`)** :
+  - Suppression complète du sélecteur de profil `<select>` de l'en-tête.
+  - Disposition sur une seule ligne (CSS Grid 3 zones : logo + badge `v0.2.0.1` à gauche, `[ Simple | Expert ]` au centre, pastilles `● CoreS3` / `● Wi-Fi` avec RSSI en infobulle + bouton `Connecter` / `Déconnecter` à droite) pour une hauteur cible de 65 à 85 px sur ordinateur.
+- **Sélecteur de profil intégré dans l'onglet Personnalité (`public/js/simple/profileHelper.js`, `sentenceDefinitions.js`, `fieldEditor.js`)** :
+  - Le profil devient le premier mot interactif de la phrase (*« Je veux que mon assistant soit [un conteur ▾]. »*), alimenté par le gestionnaire `profilesManager` existant avec des formulations françaises naturelles et un menu contextuel enrichi (coche `✓`, nom, courte description).
+  - Confirmation in-app uniquement si des modifications manuelles non enregistrées risquent d'être écrasées ; indicateur discret `Profil <nom> modifié` sans jamais altérer les fichiers JSON d'origine ni déclencher d'envoi USB ou de sauvegarde NVS automatique.
+- **Simplification ergonomique de tous les onglets et aide contextuelle `ⓘ`** :
+  - **Conversation** : phrase épurée (fournisseur, langue, voix lisible `Alloy`/`Kore`, écoute réelle, ton) + section dépliable `Style et accent`.
+  - **Écoute** : suppression des termes techniques (`RMS`, `ms`) de la vue principale ; déclenchement unique en texte normal ; filtrage du silence `normal` / `personnalisé` (sans inventer de seuils arbitraires ni écraser les valeurs personnalisées) + section dépliable `Réglages détaillés`.
+  - **Audio** : formulation naturelle sans jargon (`TTS`, `ES7210`, `AW88298`), bouton `Tester le haut-parleur`.
+  - **Actions** : message clair et aperçu non interactif identifié.
+  - **Connexion** : langage naturel adapté à l'état réel ; informations techniques (RSSI, versions, protocole, session, modèles, note `secrets.h`) regroupées dans `Informations techniques`.
+  - **Avancé** : sections dépliables dédiées (`Réglages détaillés du microphone`, `Instructions système`, `Diagnostics`, `Mémoire`, `Journaux`, `Import, export et restauration`) et accès direct au mode Expert.
+  - **Aide contextuelle `ⓘ`** : remplacement des longs paragraphes techniques permanents par un bouton `ⓘ` ouvrant une explication courte avec section `En savoir plus`.
+  - **Langage et pied de page** : tutoiement cohérent dans tout le mode Simple, infobulles précises sur `Essayer` / `Enregistrer` / `Restaurer`, pied de page épuré (`VoiceKit Studio v0.2.0.1 — CalmTechnology`).
+- **Tests automatisés et documentation v0.2.0.1** :
+  - Extension de `tests/interactive-config.test.mjs` : **23/23 tests automatisés passants** (`npm test`).
+  - Création de `docs/QUICK_TEST_V0201.md` (`UX-01` à `UX-06`) et `docs/V0201_IMPLEMENTATION_REPORT.md`.
+
+### Notes techniques
+- Aucune modification du firmware (`v0.1.0.2`), de `VoiceKit v0.6.7.2` ni du protocole USB NDJSON : aucun reflashage du CoreS3 requis.
+
 ## [0.2.0] - 2026-12-13
 
 ### Ajouté (Interactive Configuration)

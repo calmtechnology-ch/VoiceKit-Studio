@@ -11,7 +11,7 @@ import {
   getContextualButtonSpec,
   normalizeProvider,
 } from '../configuration.js';
-import { formatProviderName } from './capabilityResolver.js';
+import { formatProviderName, formatVoiceDisplayName } from './capabilityResolver.js';
 
 const DEVICE_WAVE_HEIGHTS = [7, 14, 25, 12, 31, 40, 20, 11, 30, 18, 9, 16, 7];
 
@@ -59,9 +59,9 @@ export function mapRealHardwareState(state) {
   if (previewPhase === 'speaking' || ds.state === 'SPEAKING' || ds.audioPlaying) {
     return {
       code: 'SPEAKING',
-      label: 'Réponse vocale',
-      screenLabel: 'Lecture',
-      summary: ds.infoLine || 'Lecture vocale en cours sur le haut-parleur du CoreS3.',
+      label: 'Réponse',
+      screenLabel: 'Réponse',
+      summary: ds.infoLine || 'Ton assistant te répond sur le haut-parleur du CoreS3.',
       isLiveWave: true,
       isError: false,
     };
@@ -73,7 +73,7 @@ export function mapRealHardwareState(state) {
         code: 'READY',
         label: 'Prêt',
         screenLabel: 'Prêt',
-        summary: ds.infoLine || 'CoreS3 prêt. Clique sur PARLER ou touche l’écran du CoreS3.',
+        summary: ds.infoLine || 'CoreS3 prêt. Touche PARLER pour commencer.',
         isLiveWave: false,
         isError: false,
       };
@@ -82,7 +82,7 @@ export function mapRealHardwareState(state) {
         code: 'LISTENING',
         label: 'Écoute',
         screenLabel: 'Écoute…',
-        summary: 'Microphone ouvert sur le CoreS3. Parle puis clique sur TERMINER.',
+        summary: 'Ton CoreS3 t’écoute. Parle puis touche TERMINER.',
         isLiveWave: true,
         isError: false,
       };
@@ -91,7 +91,7 @@ export function mapRealHardwareState(state) {
         code: 'PROCESSING',
         label: 'Traitement',
         screenLabel: 'Traitement…',
-        summary: 'Traitement de la demande par le fournisseur IA…',
+        summary: 'Ton assistant prépare sa réponse…',
         isLiveWave: false,
         isError: false,
       };
@@ -226,7 +226,7 @@ export function renderSimpleLivePanel(state, elements) {
   if (elements.deviceMode) {
     if (connected && ds) {
       const prov = formatProviderName(normalizeProvider(ds.provider) || state.draftConfig.provider);
-      elements.deviceMode.textContent = `${prov} · ${ds.voice || state.draftConfig.voice || '—'}`;
+      elements.deviceMode.textContent = `${prov} · ${formatVoiceDisplayName(ds.voice || state.draftConfig.voice)}`;
     } else {
       const prov = formatProviderName(state.draftConfig.provider);
       elements.deviceMode.textContent = `${prov} · Hors ligne`;

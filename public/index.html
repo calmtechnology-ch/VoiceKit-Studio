@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceKit Studio v0.2.0 — M5Stack CoreS3</title>
+  <title>VoiceKit Studio v0.2.0.1 — M5Stack CoreS3</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/simple-mode.css" />
 </head>
 <body class="mode-simple">
   <!-- ===================================================================== -->
-  <!-- MODE SIMPLE (v0.2.0 — Configuration interactive en phrases naturelles) -->
+  <!-- MODE SIMPLE (v0.2.0.1 — Configuration interactive en phrases naturelles) -->
   <!-- ===================================================================== -->
   <div id="simple-shell" class="mode-shell">
     <main class="vk-main">
@@ -17,29 +17,30 @@
         <div class="vk-brand">
           <div class="vk-wave" id="simple-logo-wave" aria-hidden="true"></div>
           <span><b>VoiceKit</b> Studio</span>
-          <span class="vk-version-tag">v0.2.0</span>
+          <span class="vk-version-tag">v0.2.0.1</span>
         </div>
 
-        <div class="vk-header-controls">
-          <div class="vk-mode-switch" role="group" aria-label="Mode d'interface">
-            <button type="button" id="mode-btn-simple" aria-pressed="true">Simple</button>
-            <button type="button" id="mode-btn-expert" aria-pressed="false">Expert</button>
-          </div>
+        <div class="vk-mode-switch" role="group" aria-label="Mode d'interface">
+          <button type="button" id="mode-btn-simple" aria-pressed="true">Simple</button>
+          <button type="button" id="mode-btn-expert" aria-pressed="false">Expert</button>
+        </div>
 
-          <select id="simple-profile-select" class="vk-profile-select" aria-label="Sélecteur de profil"></select>
-
+        <div class="vk-header-right">
           <div class="vk-status-group" aria-live="polite">
-            <span id="simple-usb-status" class="vk-status-pill" data-tone="off">CoreS3 déconnecté</span>
-            <span id="simple-wifi-status" class="vk-status-pill" data-tone="off">Wi-Fi non lu</span>
+            <span id="simple-usb-status" class="vk-status-pill" data-tone="off" title="CoreS3 non connecté">CoreS3</span>
+            <span id="simple-wifi-status" class="vk-status-pill" data-tone="off" title="Connecte le CoreS3 pour lire l'état Wi-Fi">Wi-Fi</span>
           </div>
 
-          <button type="button" id="simple-btn-connect" class="vk-btn-primary vk-btn-sm">Connecter le CoreS3</button>
+          <button type="button" id="simple-btn-connect" class="vk-btn-primary vk-btn-sm" title="Connecter le CoreS3 en USB">Connecter</button>
         </div>
       </header>
 
       <nav id="simple-tabs" class="vk-tabs" aria-label="Réglages de l'assistant"></nav>
 
-      <h2 class="vk-eyebrow">Clique sur les mots en couleur</h2>
+      <div class="vk-phrase-head">
+        <h2 class="vk-eyebrow">Clique sur les mots en couleur</h2>
+        <button type="button" id="simple-help-btn" class="vk-info-btn" aria-label="Aide sur cet onglet" title="Aide sur cet onglet">ⓘ</button>
+      </div>
       <div id="simple-phrase" class="vk-phrase"></div>
       <div id="simple-tab-extras" class="vk-tab-extras"></div>
 
@@ -58,9 +59,9 @@
           <div class="vk-action-row">
             <button type="button" id="simple-voice-btn" class="vk-voice-btn" data-tone="disabled" disabled>INDISPONIBLE</button>
             <span class="vk-action-divider" aria-hidden="true"></span>
-            <button type="button" id="simple-btn-try" class="vk-btn-ghost" title="Tester ces réglages en RAM sur le CoreS3 sans écriture permanente." disabled>Essayer</button>
-            <button type="button" id="simple-btn-save" class="vk-btn-primary" title="Appliquer et enregistrer durablement sur le CoreS3." disabled>Enregistrer</button>
-            <button type="button" id="simple-btn-restore" class="vk-btn-ghost" title="Recharger les derniers réglages enregistrés sur le CoreS3." disabled>Restaurer</button>
+            <button type="button" id="simple-btn-try" class="vk-btn-ghost" title="Teste les modifications sans les enregistrer définitivement." disabled>Essayer</button>
+            <button type="button" id="simple-btn-save" class="vk-btn-primary" title="Conserve les réglages sur le CoreS3 après redémarrage." disabled>Enregistrer</button>
+            <button type="button" id="simple-btn-restore" class="vk-btn-ghost" title="Recharge les derniers réglages enregistrés." disabled>Restaurer</button>
           </div>
 
           <small id="simple-info" class="vk-info" role="status"></small>
@@ -75,8 +76,7 @@
       </section>
 
       <footer class="vk-footer">
-        <span>VoiceKit Studio v0.2.0 · Opérations vocales réelles sur M5Stack CoreS3 (Web Serial)</span>
-        <span>Clés API protégées dans firmware/include/secrets.h</span>
+        <span>VoiceKit Studio v0.2.0.1 — CalmTechnology</span>
       </footer>
     </main>
 
@@ -100,7 +100,7 @@
           </div>
           <div>
             <div class="brand-title">VoiceKit Studio</div>
-            <div class="brand-version">v0.2.0</div>
+            <div class="brand-version">v0.2.0.1</div>
           </div>
         </div>
 

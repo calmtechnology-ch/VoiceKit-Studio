@@ -1,5 +1,5 @@
 /**
- * Définition déclarative des 7 onglets du Mode Simple de VoiceKit-Studio v0.2.0.
+ * Définition déclarative des 7 onglets du Mode Simple de VoiceKit-Studio v0.2.0.1.
  * Chaque paramètre est directement relié aux champs réels de StudioConfig et aux
  * capacités exposées par le firmware.
  */
@@ -11,9 +11,14 @@ import {
   formatLanguageSentence,
   formatProviderName,
   formatResponseLengthLabel,
-  formatStyleLabel,
   formatToneLabel,
+  formatVoiceDisplayName,
 } from './capabilityResolver.js';
+import {
+  buildProfileMenuOptions,
+  getActiveProfileStatus,
+  getSilenceFilteringMode,
+} from './profileHelper.js';
 
 export const SIMPLE_TABS = Object.freeze([
   { id: 'conversation', label: 'Conversation' },
@@ -25,9 +30,9 @@ export const SIMPLE_TABS = Object.freeze([
   { id: 'advanced', label: 'Avancé' },
 ]);
 
-function truncateForSentence(text, maxLen = 78) {
+function truncateForSentence(text, maxLen = 92) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return 'aucune consigne personnalisée';
+  if (!clean) return 'aucune instruction personnalisée';
   if (clean.length <= maxLen) return clean;
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
@@ -39,25 +44,50 @@ function formatSecondsFromMs(ms) {
   return rounded === 1 ? '1 seconde' : `${String(rounded).replace('.', ',')} secondes`;
 }
 
-const STYLE_OPTIONS = Object.entries(STYLE_LABELS).map(([value, label]) => ({
+export const STYLE_OPTIONS = Object.entries(STYLE_LABELS).map(([value, label]) => ({
   value,
   label,
-  description: 'Préférence textuelle transmise à VoiceKit',
+  description: 'Influence la manière dont ton assistant s’exprime.',
   available: true,
 }));
 
-const TONE_OPTIONS = Object.entries(TONE_LABELS).map(([value, label]) => ({
+export const TONE_OPTIONS = Object.entries(TONE_LABELS).map(([value, label]) => ({
   value,
   label,
-  description: 'Préférence textuelle transmise à VoiceKit',
+  description: 'Choisis l’attitude générale des réponses.',
   available: true,
 }));
 
-const LENGTH_OPTIONS = [
-  { value: 'short', label: RESPONSE_LENGTH_LABELS.short, description: '1 à 3 phrases brèves', available: true },
-  { value: 'medium', label: RESPONSE_LENGTH_LABELS.medium, description: 'Court paragraphe structuré', available: true },
-  { value: 'detailed', label: RESPONSE_LENGTH_LABELS.detailed, description: 'Explications pédagogiques détaillées', available: true },
+export const LENGTH_OPTIONS = [
+  { value: 'short', label: RESPONSE_LENGTH_LABELS.short, description: '1 à 3 phrases brèves.', available: true },
+  { value: 'medium', label: RESPONSE_LENGTH_LABELS.medium, description: 'Un court paragraphe clair.', available: true },
+  { value: 'detailed', label: RESPONSE_LENGTH_LABELS.detailed, description: 'Des explications plus complètes.', available: true },
 ];
+
+const SILENCE_FILTER_OPTIONS = [
+  {
+    value: 'normal',
+    label: 'Normal (recommandé)',
+    description: 'Réglage recommandé pour filtrer les enregistrements vides.',
+    available: true,
+  },
+  {
+    value: 'custom',
+    label: 'Personnalisé',
+    description: 'Ouvre les réglages détaillés ci-dessous pour ajuster finement.',
+    available: true,
+  },
+];
+
+function getServicesSentence(ds) {
+  if (!ds) return 'Vérification des services IA en cours.';
+  const g = Boolean(ds.geminiKeyAvailable);
+  const o = Boolean(ds.openaiKeyAvailable);
+  if (g && o) return 'Les services Gemini et OpenAI sont disponibles.';
+  if (g) return 'Le service Gemini est disponible.';
+  if (o) return 'Le service OpenAI est disponible.';
+  return 'Aucun service IA n’est disponible pour le moment.';
+}
 
 export function getSentenceTokensForTab(tabId) {
   switch (tabId) {
@@ -67,8 +97,9 @@ export function getSentenceTokensForTab(tabId) {
         {
           type: 'select',
           field: 'provider',
-          label: 'Fournisseur IA',
-          hint: 'Paramètre natif VoiceKit. Changer de fournisseur adapte la voix si nécessaire.',
+          label: 'Fournisseur',
+          hint: 'Choisis le service vocal utilisé par ton assistant.',
+          showCheckmark: true,
           getValue: (state) => state.draftConfig.provider,
           getDisplay: (state) => formatProviderName(state.draftConfig.provider),
           getOptions: (_state, caps) => caps.providers,
@@ -78,7 +109,8 @@ export function getSentenceTokensForTab(tabId) {
           type: 'select',
           field: 'language',
           label: 'Langue',
-          hint: 'Préférence linguistique transmise à VoiceKit.',
+          hint: 'Choisis la langue dans laquelle tu veux discuter.',
+          showCheckmark: true,
           getValue: (state) => state.draftConfig.language,
           getDisplay: (state) => formatLanguageSentence(state.draftConfig.language),
           getOptions: (_state, caps) => caps.languages,
@@ -89,10 +121,10 @@ export function getSentenceTokensForTab(tabId) {
         {
           type: 'voice',
           field: 'voice',
-          label: 'Voix',
-          hint: 'Catalogue réel du fournisseur actif.',
+          label: 'Choisis une voix',
+          hint: 'Voix disponibles pour le fournisseur sélectionné.',
           getValue: (state) => state.draftConfig.voice,
-          getDisplay: (state) => state.draftConfig.voice || '—',
+          getDisplay: (state) => formatVoiceDisplayName(state.draftConfig.voice),
           getOptions: (state, caps) => caps.getVoicesForProvider(state.draftConfig.provider),
         },
         {
@@ -104,93 +136,48 @@ export function getSentenceTokensForTab(tabId) {
           isActive: (state) => state.voicePreviewPhase === 'speaking',
           getTitle: (state) =>
             state.connectionState !== 'connected'
-              ? 'Connecte le CoreS3 pour écouter réellement cette voix'
+              ? 'Connecte le CoreS3 pour écouter cette voix'
               : state.voicePreviewPhase === 'speaking'
               ? 'Lecture en cours sur le CoreS3 (clique sur STOP pour arrêter)'
-              : 'Écouter cette voix réellement sur le haut-parleur du CoreS3',
+              : 'Écouter cette voix sur le CoreS3',
         },
-        { type: 'text', value: ', sur un style ' },
-        {
-          type: 'select',
-          field: 'style',
-          label: 'Style vocal',
-          hint: 'Préférence textuelle transmise dans les directives vocales VoiceKit.',
-          getValue: (state) => state.draftConfig.style,
-          getDisplay: (state) => formatStyleLabel(state.draftConfig.style),
-          getOptions: () => STYLE_OPTIONS,
-        },
-        { type: 'text', value: ' et un ton ' },
+        { type: 'text', value: ' et me répond sur un ton ' },
         {
           type: 'select',
           field: 'tone',
-          label: 'Ton',
-          hint: 'Préférence textuelle transmise dans les directives vocales VoiceKit.',
+          label: 'Ton des réponses',
+          hint: 'Choisis le ton utilisé par ton assistant.',
+          showCheckmark: true,
           getValue: (state) => state.draftConfig.tone,
           getDisplay: (state) => formatToneLabel(state.draftConfig.tone),
           getOptions: () => TONE_OPTIONS,
-        },
-        {
-          type: 'conditional',
-          when: (state) => Boolean(state.draftConfig.accent && state.draftConfig.accent.trim()),
-          tokens: [
-            { type: 'text', value: ', avec un accent ' },
-            {
-              type: 'text-input',
-              field: 'accent',
-              label: 'Accent souhaité (optionnel)',
-              hint: 'Préférence textuelle optionnelle (64 caractères max). Laisse vide pour aucun accent particulier.',
-              maxLength: 64,
-              allowEmpty: true,
-              placeholder: 'Ex. suisse romand, britannique doux…',
-              getValue: (state) => state.draftConfig.accent || '',
-              getDisplay: (state) => state.draftConfig.accent.trim(),
-            },
-          ],
-        },
-        {
-          type: 'conditional',
-          when: (state) => !state.draftConfig.accent || !state.draftConfig.accent.trim(),
-          tokens: [
-            { type: 'text', value: ', ' },
-            {
-              type: 'text-input',
-              field: 'accent',
-              label: 'Accent souhaité (optionnel)',
-              hint: 'Préférence textuelle optionnelle (64 caractères max).',
-              maxLength: 64,
-              allowEmpty: true,
-              placeholder: 'Ex. suisse romand, britannique doux…',
-              getValue: () => '',
-              getDisplay: () => 'sans accent particulier',
-            },
-          ],
         },
         { type: 'text', value: '.' },
       ];
 
     case 'personality':
       return [
-        { type: 'text', value: 'Je veux que ' },
+        { type: 'text', value: 'Je veux que mon assistant soit ' },
         {
-          type: 'text-input',
-          field: 'assistantName',
-          label: 'Nom de l’assistant',
-          hint: 'Affiché sur l’écran du CoreS3 et utilisé dans l’identité de l’assistant (64 car. max).',
-          maxLength: 64,
-          required: true,
-          getValue: (state) => state.draftConfig.assistantName,
-          getDisplay: (state) => state.draftConfig.assistantName || 'Mon assistant',
-        },
-        { type: 'text', value: ' soit ' },
-        {
-          type: 'text-input',
-          field: 'role',
-          label: 'Rôle de l’assistant',
-          hint: 'Décrit la spécialité de l’assistant (128 caractères max).',
-          maxLength: 128,
-          required: false,
-          getValue: (state) => state.draftConfig.role,
-          getDisplay: (state) => state.draftConfig.role || 'mon assistant personnel',
+          type: 'select',
+          field: 'profileSelection',
+          label: 'Profil de l’assistant',
+          hint: 'Choisis un profil prêt à l’emploi ou personnalise-le ci-dessous.',
+          showCheckmark: true,
+          getValue: (state) => {
+            const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+            const status = getActiveProfileStatus(state.draftConfig, profiles);
+            return status.matchedIndex;
+          },
+          getDisplay: (state) => {
+            const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+            const status = getActiveProfileStatus(state.draftConfig, profiles);
+            return status.sentenceLabel;
+          },
+          getOptions: (state) => {
+            const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+            return buildProfileMenuOptions(profiles);
+          },
         },
         { type: 'text', value: '.' },
         { type: 'break' },
@@ -198,8 +185,9 @@ export function getSentenceTokensForTab(tabId) {
         {
           type: 'select',
           field: 'tone',
-          label: 'Ton',
-          hint: 'Ne modifie pas tes instructions personnalisées ci-dessous.',
+          label: 'Ton des réponses',
+          hint: 'Ne modifie pas tes instructions personnalisées.',
+          showCheckmark: true,
           getValue: (state) => state.draftConfig.tone,
           getDisplay: (state) => formatToneLabel(state.draftConfig.tone),
           getOptions: () => TONE_OPTIONS,
@@ -209,102 +197,76 @@ export function getSentenceTokensForTab(tabId) {
           type: 'select',
           field: 'responseLength',
           label: 'Longueur des réponses',
-          hint: 'Guide la concision des réponses sans écraser tes consignes personnalisées.',
+          hint: 'Choisis si tu préfères des réponses courtes ou détaillées.',
+          showCheckmark: true,
           getValue: (state) => state.draftConfig.responseLength,
           getDisplay: (state) => formatResponseLengthLabel(state.draftConfig.responseLength),
           getOptions: () => LENGTH_OPTIONS,
         },
         { type: 'text', value: '.' },
         { type: 'break' },
-        { type: 'text', value: 'Sa consigne principale est : « ' },
+        { type: 'text', value: 'Ses instructions sont :' },
+        { type: 'break' },
+        { type: 'text', value: '« ' },
         {
           type: 'textarea',
           field: 'systemPrompt',
-          label: 'Consigne principale (instructions système)',
-          hint: 'Respecte la limite du firmware. Enregistre puis redémarre le CoreS3 pour activer en conversation.',
+          label: 'Instructions de l’assistant',
+          hint: 'Décris comment tu veux que ton assistant se comporte.',
           getMaxLength: (_state, caps) => caps.maxSystemPromptLength,
           getValue: (state) => state.draftConfig.systemPrompt || '',
-          getDisplay: (state) => truncateForSentence(state.draftConfig.systemPrompt, 92),
+          getDisplay: (state) => truncateForSentence(state.draftConfig.systemPrompt, 110),
         },
         { type: 'text', value: ' »' },
       ];
 
     case 'listening':
       return [
-        { type: 'text', value: 'Le micro s’ouvre quand ' },
         {
-          type: 'select',
-          field: 'interaction',
-          label: 'Déclenchement de l’écoute',
-          hint: 'Seul le mode Push-to-Talk à deux clics est supporté par VoiceKit v0.6.7.2.',
-          getValue: (state) => state.draftConfig.interaction || 'ptt',
-          getDisplay: () => 'je touche l’écran',
-          getOptions: (_state, caps) => caps.startTriggerOptions,
+          type: 'text',
+          value: 'Je touche l’écran pour commencer à parler et je le touche à nouveau pour terminer.',
         },
-        { type: 'text', value: ' et se ferme quand ' },
-        {
-          type: 'select',
-          field: 'interactionEnd',
-          label: 'Fin de la prise de parole',
-          hint: 'Le deuxième appui termine la capture et lance la validation locale du silence.',
-          getValue: () => 'second_tap',
-          getDisplay: () => 'je touche à nouveau l’écran',
-          getOptions: (_state, caps) => caps.endTriggerOptions,
-        },
-        { type: 'text', value: '.' },
         { type: 'break' },
-        { type: 'text', value: 'La capture accepte une parole d’au moins ' },
-        {
-          type: 'range',
-          field: 'mic.minSpeechDurationMs',
-          label: 'Durée minimale de parole',
-          hint: 'Durée minimale de parole détectée pour valider une capture (100 à 2000 ms).',
-          min: 100,
-          max: 2000,
-          step: 25,
-          formatValue: (v) => `${v} ms`,
-          getValue: (state) => state.draftConfig.mic.minSpeechDurationMs,
-          getDisplay: (state) => `${state.draftConfig.mic.minSpeechDurationMs} ms`,
-        },
-        { type: 'text', value: ' jusqu’à ' },
+        { type: 'text', value: 'Je peux parler pendant ' },
         {
           type: 'range',
           field: 'mic.maxRecordDurationMs',
-          label: 'Durée maximale d’enregistrement',
-          hint: 'Durée maximale d’une capture Push-to-Talk (3 à 30 secondes).',
+          label: 'Durée maximale de parole',
+          hint: 'Choisis combien de temps tu peux parler à chaque appui.',
           min: 3000,
           max: 30000,
-          step: 500,
+          step: 1000,
           formatValue: (v) => formatSecondsFromMs(v),
           getValue: (state) => state.draftConfig.mic.maxRecordDurationMs,
           getDisplay: (state) => formatSecondsFromMs(state.draftConfig.mic.maxRecordDurationMs),
         },
-        { type: 'text', value: ', avec un seuil de rejet du silence à ' },
+        { type: 'text', value: ' maximum.' },
+        { type: 'break' },
+        { type: 'text', value: 'Le filtrage du silence est ' },
         {
-          type: 'range',
-          field: 'mic.speechThresholdFloorRms',
-          label: 'Seuil de rejet du silence (RMS)',
-          hint: 'Rejette localement les captures trop faibles sans les envoyer à l’IA (100 à 2500 RMS).',
-          min: 100,
-          max: 2500,
-          step: 20,
-          formatValue: (v) => `${v} RMS`,
-          getValue: (state) => state.draftConfig.mic.speechThresholdFloorRms,
-          getDisplay: (state) => `${state.draftConfig.mic.speechThresholdFloorRms} RMS`,
+          type: 'select',
+          field: 'silenceFiltering',
+          label: 'Filtrage du silence',
+          hint: 'Évite d’envoyer un enregistrement vide à ton assistant.',
+          showCheckmark: true,
+          getValue: (state) => getSilenceFilteringMode(state.draftConfig.mic),
+          getDisplay: (state) =>
+            getSilenceFilteringMode(state.draftConfig.mic) === 'normal' ? 'normal' : 'personnalisé',
+          getOptions: () => SILENCE_FILTER_OPTIONS,
         },
         { type: 'text', value: '.' },
       ];
 
     case 'audio':
       return [
-        { type: 'text', value: 'Mon assistant utilise la voix ' },
+        { type: 'text', value: 'Mon assistant parle avec la voix ' },
         {
           type: 'voice',
           field: 'voice',
-          label: 'Voix',
-          hint: 'Catalogue réel du fournisseur actif.',
+          label: 'Choisis une voix',
+          hint: 'Voix disponibles pour le fournisseur sélectionné.',
           getValue: (state) => state.draftConfig.voice,
-          getDisplay: (state) => state.draftConfig.voice || '—',
+          getDisplay: (state) => formatVoiceDisplayName(state.draftConfig.voice),
           getOptions: (state, caps) => caps.getVoicesForProvider(state.draftConfig.provider),
         },
         {
@@ -316,15 +278,17 @@ export function getSentenceTokensForTab(tabId) {
           isActive: (state) => state.voicePreviewPhase === 'speaking',
           getTitle: (state) =>
             state.connectionState !== 'connected'
-              ? 'Connecte le CoreS3 pour écouter réellement cette voix'
-              : 'Écouter cette voix sur le haut-parleur du CoreS3',
+              ? 'Connecte le CoreS3 pour écouter cette voix'
+              : 'Écouter cette voix sur le CoreS3',
         },
-        { type: 'text', value: ' avec un volume de ' },
+        { type: 'text', value: '.' },
+        { type: 'break' },
+        { type: 'text', value: 'Le volume est réglé à ' },
         {
           type: 'range',
           field: 'volume',
           label: 'Volume du haut-parleur',
-          hint: 'Plage recommandée sur CoreS3 : 60 à 85 % pour éviter la saturation.',
+          hint: 'Règle le volume du haut-parleur de ton CoreS3.',
           min: 0,
           max: 100,
           step: 1,
@@ -332,29 +296,28 @@ export function getSentenceTokensForTab(tabId) {
           getValue: (state) => state.draftConfig.volume,
           getDisplay: (state) => `${state.draftConfig.volume} %`,
         },
-        { type: 'text', value: '.' },
-        { type: 'break' },
-        { type: 'text', value: 'Le haut-parleur est ' },
+        { type: 'text', value: ' et le son est ' },
         {
           type: 'boolean',
           field: 'muted',
-          label: 'État du haut-parleur',
-          hint: 'Active ou coupe la sortie audio AW88298 du CoreS3.',
+          label: 'Son du haut-parleur',
+          hint: 'Active ou coupe le son du CoreS3.',
+          showCheckmark: true,
           getValue: (state) => Boolean(state.draftConfig.muted),
-          getDisplay: (state) => (state.draftConfig.muted ? 'muet' : 'activé'),
+          getDisplay: (state) => (state.draftConfig.muted ? 'coupé' : 'activé'),
           getOptions: () => [
-            { value: false, label: 'activé', description: 'Son actif sur le haut-parleur du CoreS3', available: true },
-            { value: true, label: 'muet', description: 'Coupe la sortie haut-parleur', available: true },
+            { value: false, label: 'Activé', description: 'Le haut-parleur du CoreS3 est actif.', available: true },
+            { value: true, label: 'Coupé', description: 'Le haut-parleur du CoreS3 est muet.', available: true },
           ],
         },
         { type: 'text', value: '.' },
         { type: 'break' },
-        { type: 'text', value: 'Phrase d’essai : « ' },
+        { type: 'text', value: 'Phrase de test : « ' },
         {
           type: 'text-input',
           field: 'testPhrase',
-          label: 'Phrase de test vocal',
-          hint: 'Texte réellement prononcé par le CoreS3 lors de l’écoute de voix.',
+          label: 'Phrase de test',
+          hint: 'Phrase prononcée par le CoreS3 quand tu écoutes une voix.',
           maxLength: 240,
           required: true,
           getValue: (state) => state.testPhrase || '',
@@ -368,10 +331,10 @@ export function getSentenceTokensForTab(tabId) {
         { type: 'text', value: 'Les actions personnalisées ' },
         {
           type: 'unavailable',
-          value: 'ne sont pas encore disponibles',
-          reason: 'Le firmware v0.1.0.2 / VoiceKit v0.6.7.2 n’expose aucune action domotique ou GPIO configurable.',
+          value: 'seront disponibles dans une prochaine version',
+          reason: 'Cette fonctionnalité n’est pas encore disponible avec ce firmware.',
         },
-        { type: 'text', value: ' avec cette version du firmware.' },
+        { type: 'text', value: '.' },
       ];
 
     case 'connection':
@@ -380,97 +343,66 @@ export function getSentenceTokensForTab(tabId) {
           type: 'conditional',
           when: (state) => state.connectionState === 'connected',
           tokens: [
-            { type: 'text', value: 'Mon ' },
-            {
-              type: 'readonly',
-              label: 'Carte détectée',
-              tone: 'good',
-              getDisplay: (state) => state.deviceInfo?.board || 'M5Stack-CoreS3',
-            },
-            { type: 'text', value: ' est connecté au PC par ' },
-            { type: 'readonly', label: 'Interface', tone: 'good', getDisplay: () => 'USB' },
-            { type: 'text', value: ' (firmware ' },
-            {
-              type: 'readonly',
-              label: 'Version firmware',
-              tone: 'neutral',
-              getDisplay: (state) => (state.deviceInfo?.version ? `v${state.deviceInfo.version}` : '—'),
-            },
-            { type: 'text', value: ', VoiceKit ' },
-            {
-              type: 'readonly',
-              label: 'Version VoiceKit',
-              tone: 'neutral',
-              getDisplay: (state) => (state.deviceInfo?.voiceKitVersion ? `v${state.deviceInfo.voiceKitVersion}` : '—'),
-            },
-            { type: 'text', value: ').' },
+            { type: 'text', value: 'Mon CoreS3 est ' },
+            { type: 'readonly', label: 'Connexion USB', tone: 'good', getDisplay: () => 'connecté' },
+            { type: 'text', value: ' à cet ordinateur par USB.' },
             { type: 'break' },
-            { type: 'text', value: 'La connexion Wi-Fi est ' },
-            {
-              type: 'readonly',
-              label: 'État Wi-Fi réel',
-              getTone: (state) => (state.deviceStatus?.wifiConnected ? 'good' : 'warn'),
-              getDisplay: (state) => {
-                if (!state.deviceStatus) return 'en cours de lecture';
-                if (state.deviceStatus.wifiConnected) return 'active';
-                return state.deviceStatus.wifiConfigured ? 'indisponible' : 'non configurée';
-              },
-            },
             {
               type: 'conditional',
               when: (state) => Boolean(state.deviceStatus?.wifiConnected),
               tokens: [
-                { type: 'text', value: ' avec un signal de ' },
-                {
-                  type: 'readonly',
-                  label: 'RSSI Wi-Fi mesuré',
-                  tone: 'neutral',
-                  getDisplay: (state) => `${state.deviceStatus.rssiDbm} dBm`,
-                },
+                { type: 'text', value: 'Il est ' },
+                { type: 'readonly', label: 'État Wi-Fi', tone: 'good', getDisplay: () => 'connecté au Wi-Fi' },
+                { type: 'text', value: '.' },
               ],
             },
-            { type: 'text', value: '.' },
+            {
+              type: 'conditional',
+              when: (state) => !state.deviceStatus?.wifiConnected,
+              tokens: [
+                { type: 'text', value: 'Le Wi-Fi est ' },
+                {
+                  type: 'readonly',
+                  label: 'État Wi-Fi',
+                  tone: 'warn',
+                  getDisplay: (state) => {
+                    if (!state.deviceStatus) return 'en cours de lecture';
+                    return state.deviceStatus.wifiConfigured ? 'indisponible' : 'non configuré';
+                  },
+                },
+                { type: 'text', value: '.' },
+              ],
+            },
             { type: 'break' },
-            { type: 'text', value: 'Le service Gemini est ' },
             {
               type: 'readonly',
-              label: 'Clé API Gemini (secrets.h)',
-              getTone: (state) => (state.deviceStatus?.geminiKeyAvailable ? 'good' : 'warn'),
-              getDisplay: (state) => (state.deviceStatus?.geminiKeyAvailable ? 'disponible' : 'indisponible'),
+              label: 'Disponibilité des services IA',
+              getTone: (state) =>
+                state.deviceStatus?.geminiKeyAvailable || state.deviceStatus?.openaiKeyAvailable ? 'good' : 'warn',
+              getDisplay: (state) => getServicesSentence(state.deviceStatus),
             },
-            { type: 'text', value: ' et OpenAI est ' },
-            {
-              type: 'readonly',
-              label: 'Clé API OpenAI (secrets.h)',
-              getTone: (state) => (state.deviceStatus?.openaiKeyAvailable ? 'good' : 'warn'),
-              getDisplay: (state) => (state.deviceStatus?.openaiKeyAvailable ? 'disponible' : 'indisponible'),
-            },
-            { type: 'text', value: '. Session IA : ' },
-            {
-              type: 'readonly',
-              label: 'Session IA active',
-              tone: 'neutral',
-              getDisplay: (state) => state.deviceStatus?.sessionState || '—',
-            },
-            { type: 'text', value: '.' },
           ],
         },
         {
           type: 'conditional',
-          when: (state) => state.connectionState !== 'connected',
+          when: (state) => state.connectionState === 'connecting',
+          tokens: [
+            { type: 'text', value: 'Connexion au CoreS3 ' },
+            { type: 'readonly', label: 'Connexion USB', tone: 'warn', getDisplay: () => 'en cours' },
+            { type: 'text', value: ' par USB.' },
+          ],
+        },
+        {
+          type: 'conditional',
+          when: (state) => state.connectionState !== 'connected' && state.connectionState !== 'connecting',
           tokens: [
             { type: 'text', value: 'Mon CoreS3 est actuellement ' },
-            {
-              type: 'readonly',
-              label: 'État USB',
-              tone: 'warn',
-              getDisplay: (state) => (state.connectionState === 'connecting' ? 'en cours de connexion' : 'déconnecté'),
-            },
+            { type: 'readonly', label: 'Connexion USB', tone: 'warn', getDisplay: () => 'déconnecté' },
             { type: 'text', value: '.' },
             { type: 'break' },
             {
               type: 'text',
-              value: 'Connecte le CoreS3 en USB pour lire son état Wi-Fi réel et la disponibilité des services IA.',
+              value: 'Branche-le en USB à cet ordinateur puis clique sur Connecter.',
             },
           ],
         },
@@ -478,7 +410,10 @@ export function getSentenceTokensForTab(tabId) {
 
     case 'advanced':
       return [
-        { type: 'text', value: 'Accède aux réglages techniques de capture, aux diagnostics temps réel, aux journaux série et au ' },
+        {
+          type: 'text',
+          value: 'Ouvre les sections ci-dessous pour les réglages détaillés, les diagnostics et les journaux, ou passe au ',
+        },
         {
           type: 'action',
           action: 'switch-expert',
@@ -491,5 +426,93 @@ export function getSentenceTokensForTab(tabId) {
 
     default:
       return [];
+  }
+}
+
+export function getTabHelpContent(tabId, caps = {}) {
+  switch (tabId) {
+    case 'conversation':
+      return {
+        title: 'Aide · Conversation',
+        summary:
+          'Choisis le service vocal, la langue, la voix et le ton de ton assistant. Clique sur le haut-parleur pour écouter réellement la voix sur le CoreS3.',
+        more: [
+          caps.catalogVerified
+            ? 'Les voix affichées proviennent directement de ton CoreS3 connecté.'
+            : 'Hors connexion, la liste locale des voix est affichée. Connecte le CoreS3 pour vérifier les services disponibles.',
+          'Changer de fournisseur adapte automatiquement la voix si elle n’existe pas chez le nouveau fournisseur, sans toucher à tes autres réglages.',
+        ],
+      };
+
+    case 'personality':
+      return {
+        title: 'Aide · Personnalité',
+        summary:
+          'Clique sur le profil dans la première phrase pour choisir un assistant prêt à l’emploi, ou adapte librement son ton, la longueur de ses réponses et ses instructions.',
+        more: [
+          'Choisir un profil prépare les réglages localement sans les enregistrer automatiquement : utilise Essayer ou Enregistrer quand tu es prêt.',
+          'Après modification des instructions, enregistre puis redémarre le CoreS3 pour les activer en conversation.',
+        ],
+      };
+
+    case 'listening':
+      return {
+        title: 'Aide · Écoute',
+        summary:
+          'Le filtrage du silence évite d’envoyer un enregistrement vide à ton assistant.',
+        more: [
+          'Cette version fonctionne en mode « toucher pour parler, toucher pour terminer » (Push-to-Talk).',
+          'Le mot de réveil (Wake Word), la conversation continue et l’arrêt automatique sur silence ne sont pas encore disponibles avec le firmware actuel.',
+          'Si tu souhaites ajuster les seuils techniques du microphone, ouvre « Réglages détaillés » sous la phrase.',
+        ],
+      };
+
+    case 'audio':
+      return {
+        title: 'Aide · Audio',
+        summary:
+          'Règle la voix, le volume du haut-parleur et la phrase utilisée pour écouter une voix sur ton CoreS3.',
+        more: [
+          'Le bouton « Tester le haut-parleur » joue un bip directement sur le CoreS3 pour vérifier la sortie audio.',
+          'Le firmware actuel ne propose pas de réglage de vitesse de parole ni de gain matériel du microphone.',
+        ],
+      };
+
+    case 'actions':
+      return {
+        title: 'Aide · Actions',
+        summary:
+          'Cette rubrique présentera bientôt les commandes personnalisées déclenchées à la voix.',
+        more: [
+          'Le firmware actuel ne gère pas encore les sorties matérielles ou commandes domotiques. L’exemple affiché est uniquement un aperçu.',
+        ],
+      };
+
+    case 'connection':
+      return {
+        title: 'Aide · Connexion',
+        summary:
+          'Vérifie ici que ton CoreS3 est bien relié en USB, connecté au Wi-Fi et que tes services vocaux sont prêts.',
+        more: [
+          'Pour ta sécurité, les clés API et le mot de passe Wi-Fi restent uniquement dans firmware/include/secrets.h sur le CoreS3 et ne sont jamais transmis au navigateur ni enregistrés dans les profils.',
+          'Ouvre « Informations techniques » pour consulter la puissance du signal Wi-Fi, les versions et l’état de session.',
+        ],
+      };
+
+    case 'advanced':
+      return {
+        title: 'Aide · Avancé',
+        summary:
+          'Retrouve ici les réglages techniques, la mémoire du CoreS3, les journaux et l’import/export de profils.',
+        more: [
+          'Toutes tes modifications restent partagées entre le mode Simple et le mode Expert sans aucune perte.',
+        ],
+      };
+
+    default:
+      return {
+        title: 'Aide',
+        summary: 'Clique sur les mots en jaune-vert pour modifier un réglage.',
+      };
   }
 }
