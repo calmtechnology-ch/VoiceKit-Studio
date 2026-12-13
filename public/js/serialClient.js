@@ -12,6 +12,8 @@
 export const PROTOCOL_VERSION = 1;
 const MAX_LINE_BUFFER = 16384;
 const LATE_RESPONSE_WINDOW_MS = 30000;
+const DEFAULT_WRITE_CHUNK_BYTES = 128;
+const DEFAULT_WRITE_CHUNK_DELAY_MS = 8;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,6 +26,8 @@ export function createSerialClient({
   applyFastTimeoutMs = 5000,
   applyReconnectTimeoutMs = 16000,
   saveTimeoutMs = 16000,
+  writeChunkBytes = DEFAULT_WRITE_CHUNK_BYTES,
+  writeChunkDelayMs = DEFAULT_WRITE_CHUNK_DELAY_MS,
   onConnectionChange = null,
   onEvent = null,
   onFirmwareLog = null,
@@ -148,6 +152,42 @@ export function createSerialClient({
         error: msg.ok ? '' : msg.error || msg.message || '',
       });
       entry.resolve(msg);
+      return;
+    }
+
+    // Réponse d'erreur protocole sans identifiant de requête (ex. INVALID_JSON, LINE_TOO_LONG)
+    if (msg.id === 0 && msg.ok === false) {
+      const protoErrCode = msg.error || 'PROTOCOL_ERROR';
+      const protoErrMsg = msg.message || `Erreur protocole firmware (${protoErrCode}).`;
+      if (typeof onFirmwareLog === 'function') {
+        onFirmwareLog(`[PROTOCOLE] ${protoErrCode}: ${protoErrMsg}`);
+      }
+      if (pendingRequests.size === 1) {
+        const [[pendingId, entry]] = pendingRequests.entries();
+        clearTimeout(entry.timer);
+        pendingRequests.delete(pendingId);
+        const durationMs = Date.now() - entry.startedAt;
+        emitMetric({
+          cmd: entry.cmd,
+          durationMs,
+          ok: false,
+          timedOut: false,
+          error: protoErrCode,
+        });
+        const err = new Error(protoErrMsg);
+        err.code = protoErrCode;
+        err.cmd = entry.cmd;
+        err.requestId = pendingId;
+        entry.reject(err);
+      } else {
+        emitMetric({
+          cmd: msg.cmd || 'unknown',
+          durationMs: 0,
+          ok: false,
+          timedOut: false,
+          error: protoErrCode,
+        });
+      }
       return;
     }
 
@@ -299,7 +339,21 @@ export function createSerialClient({
 
       try {
         const bytes = new TextEncoder().encode(`${JSON.stringify(frame)}\n`);
-        await writer.write(bytes);
+        const chunkSize = Number.isInteger(writeChunkBytes) && writeChunkBytes > 0 ? writeChunkBytes : bytes.length;
+        if (bytes.length <= chunkSize) {
+          await writer.write(bytes);
+        } else {
+          for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+            if (closing || !writer) {
+              throw new Error('Connexion USB fermée pendant l’envoi.');
+            }
+            const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+            await writer.write(slice);
+            if (offset + chunkSize < bytes.length && writeChunkDelayMs > 0) {
+              await delay(writeChunkDelayMs);
+            }
+          }
+        }
       } catch (err) {
         clearTimeout(timer);
         pendingRequests.delete(id);

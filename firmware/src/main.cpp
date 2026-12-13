@@ -51,6 +51,9 @@ uint32_t g_lastDiagPushMs = 0;
 }  // namespace
 
 void setup() {
+  // Tampon RX dimensionné pour absorber les trames NDJSON longues (apply_config / save_config)
+  // sans débordement du buffer USB CDC par défaut (256 octets sur ESP32-S3).
+  Serial.setRxBufferSize(vkstudio::kMaxSerialLineLength);
   Serial.begin(115200);
   // Ne jamais bloquer en attendant le port USB : le CoreS3 doit démarrer sur batterie
 

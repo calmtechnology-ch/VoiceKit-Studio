@@ -35,6 +35,8 @@ const { createServer } = require('../server.js');
 
 function createMockPort() {
   const sentFrames = [];
+  const writtenChunks = [];
+  let txLineBuffer = '';
   let controller = null;
 
   const readable = new ReadableStream({
@@ -45,9 +47,14 @@ function createMockPort() {
 
   const writable = new WritableStream({
     write(chunk) {
-      const text = new TextDecoder().decode(chunk);
-      for (const line of text.split('\n')) {
-        if (line.trim()) sentFrames.push(JSON.parse(line));
+      writtenChunks.push(chunk);
+      txLineBuffer += new TextDecoder().decode(chunk);
+      let nl = txLineBuffer.indexOf('\n');
+      while (nl >= 0) {
+        const line = txLineBuffer.slice(0, nl).trim();
+        txLineBuffer = txLineBuffer.slice(nl + 1);
+        if (line) sentFrames.push(JSON.parse(line));
+        nl = txLineBuffer.indexOf('\n');
       }
     },
   });
@@ -60,6 +67,7 @@ function createMockPort() {
       async close() {},
     },
     sentFrames,
+    writtenChunks,
     pushText(str) {
       controller.enqueue(new TextEncoder().encode(str));
     },
@@ -813,4 +821,96 @@ test('Écouter une voix : attente réelle de la session, préservation des autre
   assert.equal(failRes.ok, false);
   assert.deepEqual(failCalls, ['apply_config'], 'test_voice ne doit jamais être appelé après échec');
   assert.equal(failPreview.getPhase(), 'idle');
+});
+
+test('Web Serial : découpage des trames longues (<= 128 octets) et gestion immédiate des erreurs protocole id=0', async () => {
+  const mock = createMockPort();
+  const fwLogs = [];
+  const metrics = [];
+
+  const client = createSerialClient({
+    serialApi: {
+      requestPort: async () => mock.port,
+      addEventListener() {},
+    },
+    defaultTimeoutMs: 2000,
+    writeChunkBytes: 128,
+    writeChunkDelayMs: 1,
+    onFirmwareLog: (line) => fwLogs.push(line),
+    onCommandMetric: (m) => metrics.push(m),
+  });
+
+  const conn = client.connect();
+  await new Promise((r) => setTimeout(r, 200));
+  const helloFrame = mock.sentFrames.find((f) => f.cmd === 'hello');
+  assert.ok(helloFrame, 'Trame hello attendue');
+  mock.pushText(
+    `${JSON.stringify({
+      v: 1,
+      id: helloFrame.id,
+      ok: true,
+      cmd: 'hello',
+      data: { firmware: 'VoiceKit-Studio', version: '0.3.0' },
+    })}\n`
+  );
+  await conn;
+
+  // 1. Trame apply_config longue (> 128 octets) découpée en plusieurs chunks <= 128 octets
+  const chunksBefore = mock.writtenChunks.length;
+  const longPrompt = 'Instruction détaillée pour tester le découpage USB CDC. '.repeat(12);
+  const applyPromise = client.applyConfig({ systemPrompt: longPrompt });
+  await new Promise((r) => setTimeout(r, 80));
+
+  const applyChunks = mock.writtenChunks.slice(chunksBefore);
+  assert.ok(applyChunks.length > 1, 'Une trame longue doit être découpée en plusieurs paquets');
+  assert.ok(
+    applyChunks.every((c) => c.byteLength <= 128),
+    'Chaque paquet USB ne doit pas dépasser 128 octets'
+  );
+
+  const applyFrame = mock.sentFrames.find((f) => f.cmd === 'apply_config');
+  assert.ok(applyFrame, 'La trame apply_config réassemblée doit être un JSON valide');
+  assert.equal(applyFrame.data.systemPrompt, longPrompt);
+
+  mock.pushText(
+    `${JSON.stringify({
+      v: 1,
+      id: applyFrame.id,
+      ok: true,
+      cmd: 'apply_config',
+      data: { accepted: true, async: false },
+    })}\n`
+  );
+  const applyResp = await applyPromise;
+  assert.equal(applyResp.ok, true);
+
+  // 2. Erreur protocole id=0 (ex. INVALID_JSON) : rejet immédiat + journalisation, sans attendre le timeout
+  const badPromise = client.applyConfig({ volume: 50 });
+  await new Promise((r) => setTimeout(r, 20));
+  mock.pushText(
+    `${JSON.stringify({
+      v: 1,
+      id: 0,
+      ok: false,
+      cmd: 'unknown',
+      error: 'INVALID_JSON',
+      message: 'JSON invalide : IncompleteInput',
+    })}\n`
+  );
+
+  await assert.rejects(badPromise, (err) => {
+    assert.equal(err.code, 'INVALID_JSON');
+    assert.match(err.message, /JSON invalide/);
+    return true;
+  });
+  assert.ok(
+    fwLogs.some((l) => l.includes('[PROTOCOLE] INVALID_JSON')),
+    'L’erreur protocole id=0 doit être journalisée dans les diagnostics'
+  );
+  assert.ok(
+    metrics.some((m) => m.cmd === 'apply_config' && m.ok === false && m.error === 'INVALID_JSON' && !m.timedOut),
+    'La métrique doit signaler l’erreur protocole sans timeout'
+  );
+
+  await client.disconnect();
 });
