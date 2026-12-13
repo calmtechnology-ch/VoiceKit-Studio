@@ -7,6 +7,7 @@
  * - Distingue explicitement intégrité SHA-256 et signature cryptographique d'authenticité
  */
 
+import { getRuntimeConfig, resolveFirmwareFileUrl } from '../platform/resourceResolver.js';
 import { compareVersions } from './firmwareCatalog.js';
 import { validateManifestStructure, verifyPackageFiles } from './firmwareValidator.js';
 
@@ -15,15 +16,26 @@ export const GITHUB_LATEST_RELEASE_URL = `https://api.github.com/repos/${GITHUB_
 
 export function createFirmwareReleaseManager({
   fetchFn = typeof fetch !== 'undefined' ? fetch : null,
-  enableRemoteGithub = true,
+  runtimeConfig = null,
+  enableRemoteGithub = null,
 } = {}) {
-  let activeCatalogEntry = null; // { source: 'local-generic' | 'official' | 'github-release', manifest, baseUrl, assets? }
+  let activeCatalogEntry = null; // { source: 'local-generic' | 'web-static' | 'official' | 'github-release', manifest, baseUrl, assets? }
   let lastCheckError = '';
+
+  function getResolvedConfig() {
+    return runtimeConfig || getRuntimeConfig();
+  }
+
+  function isRemoteGithubEnabled() {
+    if (typeof enableRemoteGithub === 'boolean') return enableRemoteGithub;
+    return Boolean(getResolvedConfig().enableRemoteGithub);
+  }
 
   async function checkLocalCatalog() {
     if (!fetchFn) return null;
     try {
-      const resp = await fetchFn('/api/firmware/catalog');
+      const cfg = getResolvedConfig();
+      const resp = await fetchFn(cfg.firmwareCatalogUrl);
       if (!resp.ok) return null;
       const data = await resp.json();
       if (!data?.available || !data.manifest) return null;
@@ -31,8 +43,8 @@ export function createFirmwareReleaseManager({
       const check = validateManifestStructure(data.manifest);
       if (!check.valid) return null;
       return {
-        source: data.source || 'local-generic',
-        baseUrl: data.baseUrl || '/firmware/official',
+        source: data.source || (cfg.isWebEdition ? 'web-static' : 'local-generic'),
+        baseUrl: data.baseUrl || 'firmware/official',
         manifest: data.manifest,
         authenticityStatus: data.manifest.signature?.status || 'unsigned-local',
       };
@@ -42,7 +54,7 @@ export function createFirmwareReleaseManager({
   }
 
   async function checkGithubLatestRelease() {
-    if (!fetchFn || !enableRemoteGithub) return null;
+    if (!fetchFn || !isRemoteGithubEnabled()) return null;
     try {
       const resp = await fetchFn(GITHUB_LATEST_RELEASE_URL, {
         headers: { Accept: 'application/vnd.github+json' },
@@ -133,7 +145,11 @@ export function createFirmwareReleaseManager({
           throw new Error(`Fichier « ${fileEntry.path} » absent de la release GitHub.`);
         }
       } else {
-        url = `${entry.baseUrl}/${encodeURIComponent(fileEntry.path)}`;
+        const cfg = getResolvedConfig();
+        url = resolveFirmwareFileUrl(entry.baseUrl, fileEntry.path, {
+          baseUrl: cfg.appBaseUrl,
+          edition: cfg.edition,
+        });
       }
 
       const resp = await fetchFn(url);

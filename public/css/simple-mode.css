@@ -872,11 +872,35 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 14px;
   font-size: 12.5px;
   color: var(--vk-text-soft);
-  opacity: 0.85;
+  opacity: 0.88;
+}
+
+.vk-footer-sep {
+  opacity: 0.5;
+}
+
+.vk-footer-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--vk-text-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: color 0.16s ease, text-decoration-color 0.16s ease;
+}
+
+.vk-footer-link:hover,
+.vk-footer-link:focus-visible {
+  color: var(--vk-lime);
+  text-decoration-color: var(--vk-lime);
 }
 
 /* Fenêtre contextuelle (<dialog>) */
@@ -2785,4 +2809,93 @@ body :focus-visible,
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+/* ==========================================================================
+ * VoiceKit Studio v0.6.0 — Fenêtres informatives (Confidentialité & Aide USB)
+ * ========================================================================== */
+
+.vk-info-dialog {
+  width: min(560px, 94vw);
+  max-height: 86vh;
+  padding: 24px 26px;
+}
+
+.vk-info-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vk-info-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vk-info-dialog .vk-dialog-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  color: #f3f8f9;
+}
+
+.vk-info-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f8f9;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vk-info-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vk-info-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+
+.vk-info-section {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vk-info-section-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--vk-lime);
+}
+
+.vk-info-text {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #dbe9ec;
+}
+
+.vk-info-text:last-child {
+  margin-bottom: 0;
+}
+
+.vk-info-footer {
+  display: flex;
+  justify-content: flex-end;
 }

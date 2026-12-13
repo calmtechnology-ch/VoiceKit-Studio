@@ -23,10 +23,18 @@ export function getFriendlyConnectionError(code, fallback = '') {
         actionLabel: 'Mettre à jour VoiceKit',
         actionType: 'open_install',
       };
+    case 'INSECURE_CONTEXT':
+      return {
+        title: 'Connexion sécurisée requise',
+        message: 'Une connexion HTTPS est nécessaire pour utiliser votre CoreS3.',
+        actionLabel: null,
+        actionType: null,
+      };
     case 'WEB_SERIAL_UNAVAILABLE':
       return {
         title: 'Navigateur non compatible',
-        message: 'Ouvrez VoiceKit Studio dans Google Chrome ou Microsoft Edge sur votre ordinateur.',
+        message:
+          'Votre navigateur ne permet pas la connexion USB à votre CoreS3. Ouvrez VoiceKit Studio avec Google Chrome ou Microsoft Edge sur votre ordinateur.',
         actionLabel: null,
         actionType: null,
       };

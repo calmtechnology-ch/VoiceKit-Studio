@@ -1,4 +1,14 @@
-# Architecture — VoiceKit-Studio v0.3.0
+# Architecture — VoiceKit-Studio v0.6.0 (Local Edition & Web Edition)
+
+## 0. Évolution v0.6.0 — Double distribution à partir d'un seul code source
+
+Depuis la `v0.6.0`, la même base applicative (`public/`) produit deux modes de distribution sans duplication :
+- **Local Edition (`server.js` / `start.bat`)** : sert `public/`, `profiles/`, `firmware-packages/generic/` et `node_modules/esptool-js/bundle.js` sur `http://127.0.0.1:3000`.
+- **Web Edition (`dist-web/` généré par `npm run build:web`)** : distribution statique autonome hébergeable en HTTPS (GitHub Pages sous `/VoiceKit-Studio/`, sous-répertoire quelconque ou domaine racine) sans exécution de `server.js`.
+  - `public/js/platform/resourceResolver.js` résout les catalogues (`data/profiles.json`, `data/firmware-catalog.json`), les binaires génériques et `vendor/esptool-js/bundle.js` relativement à `document.baseURI` selon `<meta name="voicekit-runtime" content="local|web">`.
+  - `public/js/platform/browserCapabilities.js` contrôle `window.isSecureContext` et `navigator.serial` (`getPorts`, `requestPort`).
+  - `public/js/views/infoDialog.js` fournit les fenêtres *Confidentialité* et *Aide connexion USB*.
+  - `tools/build-web.mjs`, `tools/preview-web.mjs` et `tools/verify-web.mjs` assurent la génération reproductible, la prévisualisation strictement statique et la vérification d'intégrité/sécurité.
 
 ## 1. Vue d'ensemble
 

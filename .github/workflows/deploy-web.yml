@@ -1,0 +1,79 @@
+name: Deploy VoiceKit Studio Web Edition (GitHub Pages)
+
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Construire et vérifier sans déployer sur GitHub Pages"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies (reproducible)
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Prepare validated generic firmware package
+        run: |
+          if [ ! -f firmware-packages/generic/latest.json ] || ! ls firmware-packages/generic/*/firmware.bin >/dev/null 2>&1; then
+            python3 -m pip install --upgrade pip platformio
+            npm run firmware:build:generic
+          fi
+
+      - name: Build static Web Edition (dist-web/)
+        run: npm run build:web
+
+      - name: Verify static distribution (dist-web/)
+        run: npm run verify:web
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Web Edition browser tests (dist-web/ only)
+        run: npm run test:web
+
+      - name: Setup GitHub Pages
+        if: ${{ !inputs.verify_only }}
+        uses: actions/configure-pages@v5
+
+      - name: Upload validated dist-web artifact
+        if: ${{ !inputs.verify_only }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+
+  deploy:
+    if: ${{ !inputs.verify_only }}
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

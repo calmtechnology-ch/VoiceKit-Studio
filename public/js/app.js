@@ -25,6 +25,8 @@ import { createDiagnosticsManager, sanitizeLogText } from './diagnostics.js';
 import { compareVersions } from './firmware/firmwareCatalog.js';
 import { createFirmwareReleaseManager } from './firmware/firmwareReleaseManager.js';
 import { createSerialPortCoordinator } from './firmware/serialPortCoordinator.js';
+import { detectBrowserCapabilities } from './platform/browserCapabilities.js';
+import { getRuntimeConfig } from './platform/resourceResolver.js';
 import { createProfilesManager } from './profiles.js';
 import {
   AUTO_CONNECT_STATES,
@@ -45,9 +47,11 @@ import {
 } from './sync/configMerge.js';
 import { createDeviceView } from './views/deviceView.js';
 import { createHomeView } from './views/homeView.js';
+import { createInfoDialog } from './views/infoDialog.js';
 import { createSetupView } from './views/setupView.js';
 import { createStudioView } from './views/studioView.js';
 import {
+  APP_VERSION,
   APP_VIEWS,
   classifyConnectionError,
   evaluateSetupProgress,
@@ -61,9 +65,13 @@ const DEFAULT_TEST_PHRASE =
 const LOGO_WAVE_HEIGHTS = [10, 20, 30, 16, 24, 10];
 
 const initialDefaultConfig = createDefaultConfig();
+const runtimeConfig = getRuntimeConfig();
 
 const state = {
+  runtimeEdition: runtimeConfig.edition,
   webSerialSupported: true,
+  isSecureContext: true,
+  browserCapabilityReason: null,
   connectionState: 'disconnected',
   connectionError: null,
   autoConnectState: {
@@ -130,8 +138,9 @@ let fieldEditor = null;
 let firmwareDialogController = null;
 let conflictDialog = null;
 let devicePickerDialog = null;
+let infoDialog = null;
 let autoConnect = null;
-const releaseChecker = createFirmwareReleaseManager();
+const releaseChecker = createFirmwareReleaseManager({ runtimeConfig });
 
 let pendingWifiScanResolve = null;
 let pendingWifiTestResolve = null;
@@ -215,7 +224,7 @@ function renderHeader(route) {
 
   const headerFwBtn = document.getElementById('btn-header-firmware');
   if (headerFwBtn) {
-    headerFwBtn.hidden = showMainNav;
+    headerFwBtn.hidden = showMainNav || !state.webSerialSupported;
   }
 
   const usbEl = document.getElementById('status-usb');
@@ -1222,6 +1231,14 @@ function bindGlobalEvents() {
     openFirmwareDialogLazy();
   });
 
+  document.getElementById('btn-footer-privacy')?.addEventListener('click', () => {
+    infoDialog?.openPrivacy();
+  });
+
+  document.getElementById('btn-footer-usb-help')?.addEventListener('click', () => {
+    infoDialog?.openUsbHelp();
+  });
+
   document.getElementById('hidden-import-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1245,7 +1262,22 @@ function bindGlobalEvents() {
 }
 
 async function init() {
-  state.webSerialSupported = serial.isSupported();
+  const caps = detectBrowserCapabilities();
+  state.isSecureContext = caps.isSecureContext;
+  state.webSerialSupported = caps.webSerialSupported && serial.isSupported();
+  state.browserCapabilityReason = caps.reason || (state.webSerialSupported ? null : 'WEB_SERIAL_UNAVAILABLE');
+
+  const footerEditionEl = document.getElementById('vk-footer-edition');
+  if (footerEditionEl) {
+    const editionLabel = runtimeConfig.isWebEdition ? 'Web Edition' : 'Local Edition';
+    footerEditionEl.textContent = `VoiceKit Studio v${APP_VERSION} · ${editionLabel} · CalmTechnology`;
+  }
+
+  infoDialog = createInfoDialog({
+    dialogEl: document.getElementById('info-dialog'),
+    isWebEdition: runtimeConfig.isWebEdition,
+  });
+
   fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
   conflictDialog = createConfigConflictDialog(document.getElementById('sync-conflict-dialog'));
 

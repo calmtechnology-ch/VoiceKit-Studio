@@ -3,12 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceKit Studio v0.5.2</title>
-  <link
-    rel="icon"
-    type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b161b'/%3E%3Crect x='7' y='12' width='3' height='8' rx='1.5' fill='%23e1ff67'/%3E%3Crect x='12' y='8' width='3' height='16' rx='1.5' fill='%23e1ff67'/%3E%3Crect x='17' y='5' width='3' height='22' rx='1.5' fill='%23e1ff67'/%3E%3Crect x='22' y='10' width='3' height='12' rx='1.5' fill='%23e1ff67'/%3E%3C/svg%3E"
-  />
+  <meta name="voicekit-runtime" content="local" />
+  <title>VoiceKit Studio v0.6.0</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="css/simple-mode.css" />
   <link rel="stylesheet" href="css/firmware.css" />
 </head>
@@ -68,7 +65,11 @@
     <section id="view-device" class="vk-view vk-view-device" aria-label="Mon CoreS3" hidden></section>
 
     <footer class="vk-footer">
-      <span>VoiceKit Studio v0.5.2 — CalmTechnology</span>
+      <span id="vk-footer-edition">VoiceKit Studio v0.6.0 · Local Edition · CalmTechnology</span>
+      <span class="vk-footer-sep" aria-hidden="true">·</span>
+      <button type="button" id="btn-footer-privacy" class="vk-footer-link">Confidentialité</button>
+      <span class="vk-footer-sep" aria-hidden="true">·</span>
+      <button type="button" id="btn-footer-usb-help" class="vk-footer-link">Aide connexion USB</button>
     </footer>
   </main>
 
@@ -77,6 +78,7 @@
   <dialog id="device-picker-dialog" class="vk-dialog vk-device-dialog vk-device-picker-dialog"></dialog>
   <dialog id="firmware-dialog" class="vk-dialog vk-firmware-dialog"></dialog>
   <dialog id="sync-conflict-dialog" class="vk-dialog vk-sync-dialog"></dialog>
+  <dialog id="info-dialog" class="vk-dialog vk-device-dialog vk-info-dialog"></dialog>
 
   <input type="file" id="hidden-import-input" accept=".json,application/json" hidden />
   <script type="module" src="js/app.js"></script>

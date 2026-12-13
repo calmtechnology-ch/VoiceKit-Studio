@@ -9,10 +9,14 @@ import {
   stripSecretsAndUnknownFields,
   validateConfig,
 } from './configuration.js';
+import { getRuntimeConfig } from './platform/resourceResolver.js';
 
 const STORAGE_KEY = 'voicekit_studio_custom_profiles_v1';
 
-export function createProfilesManager({ storage = typeof localStorage !== 'undefined' ? localStorage : null } = {}) {
+export function createProfilesManager({
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  runtimeConfig = null,
+} = {}) {
   let builtInProfiles = [];
   let customProfiles = [];
 
@@ -45,7 +49,8 @@ export function createProfilesManager({ storage = typeof localStorage !== 'undef
     if (!fetchFn) return getAllProfiles();
 
     try {
-      const resp = await fetchFn('/api/profiles');
+      const cfg = runtimeConfig || getRuntimeConfig();
+      const resp = await fetchFn(cfg.profilesCatalogUrl);
       if (resp.ok) {
         const data = await resp.json();
         builtInProfiles = (data.profiles || [])

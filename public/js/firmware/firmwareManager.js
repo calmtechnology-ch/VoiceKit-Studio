@@ -5,22 +5,29 @@
  * - Valide la structure, les plages mémoire et les empreintes SHA-256 avant toute écriture
  */
 
+import { getRuntimeConfig, resolveFirmwareFileUrl } from '../platform/resourceResolver.js';
 import { verifyPackageFiles, validateManifestStructure } from './firmwareValidator.js';
 
-export function createFirmwareManager({ fetchFn = typeof fetch !== 'undefined' ? fetch : null } = {}) {
+export function createFirmwareManager({
+  fetchFn = typeof fetch !== 'undefined' ? fetch : null,
+  runtimeConfig = null,
+} = {}) {
   let officialManifest = null;
+  let officialBaseUrl = 'firmware/official';
   let loadedPackage = null; // { source: 'local' | 'official', manifest, fileMap, validation }
 
   async function checkOfficialPackage() {
     if (!fetchFn) return { available: false, manifest: null };
     try {
-      const resp = await fetchFn('/api/firmware/official');
+      const cfg = runtimeConfig || getRuntimeConfig();
+      const resp = await fetchFn(cfg.officialFirmwareUrl);
       if (!resp.ok) return { available: false, manifest: null };
       const data = await resp.json();
       if (data?.available && data.manifest) {
         const check = validateManifestStructure(data.manifest);
         if (check.valid && !data.manifest.containsSecrets && data.manifest.category !== 'personal') {
           officialManifest = data.manifest;
+          officialBaseUrl = data.baseUrl || 'firmware/official';
           return { available: true, manifest: officialManifest };
         }
       }
@@ -38,9 +45,14 @@ export function createFirmwareManager({ fetchFn = typeof fetch !== 'undefined' ?
     if (!officialManifest) {
       throw new Error('Aucun paquet de firmware officiel compatible n’est disponible localement.');
     }
+    const cfg = runtimeConfig || getRuntimeConfig();
     const fileMap = new Map();
     for (const entry of officialManifest.files) {
-      const resp = await fetchFn(`/firmware/official/${encodeURIComponent(entry.path)}`);
+      const url = resolveFirmwareFileUrl(officialBaseUrl, entry.path, {
+        baseUrl: cfg.appBaseUrl,
+        edition: cfg.edition,
+      });
+      const resp = await fetchFn(url);
       if (!resp.ok) {
         throw new Error(`Impossible de charger le fichier officiel « ${entry.path} ».`);
       }

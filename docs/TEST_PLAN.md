@@ -1,4 +1,9 @@
-# Plan de validation matérielle QUICK & UX — VoiceKit-Studio v0.2.0.1
+# Plan de validation — VoiceKit-Studio v0.6.0
+
+> **Note v0.6.0 (Web Edition)** :
+> - Tests automatisés Web Edition : `npm run build:web`, `npm run verify:web`, `npm run test:web` (`tests/e2e-web/web-edition.spec.mjs`, couvrant `WEB-A` à `WEB-I` et `WEB-K` exclusivement sur `dist-web/` sous `/VoiceKit-Studio/`), `npm test` (75 tests unitaires) et `npm run test:e2e` (25 tests Local Edition).
+> - Test matériel rapide unique avant publication : **[docs/QUICK_TEST_V060.md](QUICK_TEST_V060.md)** (`QUICK-01`).
+> - Rapport de validation complet : **[docs/V060_IMPLEMENTATION_REPORT.md](V060_IMPLEMENTATION_REPORT.md)**.
 
 > **Note v0.2.0.1** : Pour la campagne de validation UX rapide de la mise à jour `v0.2.0.1`, utiliser en priorité **[docs/QUICK_TEST_V0201.md](QUICK_TEST_V0201.md)** (`UX-01` à `UX-06`). La campagne complète `v0.2.0` reste disponible dans **[docs/QUICK_TEST_V020.md](QUICK_TEST_V020.md)** (`QUICK-01` à `QUICK-10`). Les contrôles `v0.1.0.x` ci-dessous restent conservés pour suivi.
 

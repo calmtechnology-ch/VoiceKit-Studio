@@ -1,6 +1,6 @@
-# Guide de première utilisation — VoiceKit Studio v0.5.2
+# Guide de première utilisation — VoiceKit Studio v0.6.0
 
-Ce guide présente les étapes simples pour démarrer votre assistant vocal sur **M5Stack CoreS3**, ainsi que le fonctionnement de la **connexion intelligente** introduite dans la v0.5.2.
+Ce guide présente les étapes simples pour démarrer votre assistant vocal sur **M5Stack CoreS3**, aussi bien en **Web Edition (HTTPS)** qu'en **Local Edition (`http://127.0.0.1:3000`)**, avec la **connexion intelligente**.
 
 ---
 
@@ -15,15 +15,17 @@ Ce guide présente les étapes simples pour démarrer votre assistant vocal sur 
 
 ## 1. Première connexion (autorisation unique du navigateur)
 
-1. Double-cliquez sur **`start.bat`** (ou lancez `npm start`) puis ouvrez **`http://127.0.0.1:3000`** dans Chrome ou Edge.
+1. Ouvrez VoiceKit Studio dans Chrome ou Edge :
+   - **Web Edition** : ouvrez directement l'adresse HTTPS de VoiceKit Studio (aucune installation locale requise).
+   - **Local Edition** : double-cliquez sur **`start.bat`** (ou lancez `npm start`) puis ouvrez **`http://127.0.0.1:3000`**.
 2. Branchez votre CoreS3 à votre ordinateur en USB.
 3. Cliquez sur **Connecter mon CoreS3** et sélectionnez votre appareil dans la fenêtre du navigateur.
 
 ### Pourquoi Chrome ou Edge demande-t-il cette autorisation ?
 
-Par sécurité, les navigateurs Web n'autorisent jamais un site à accéder à un périphérique USB sans votre accord explicite. Une fois que vous avez sélectionné votre CoreS3, Chrome ou Edge mémorise cette autorisation pour ce navigateur et pour l'adresse exacte **`http://127.0.0.1:3000`**.
+Par sécurité, les navigateurs Web n'autorisent jamais un site à accéder à un périphérique USB sans votre accord explicite. Une fois que vous avez sélectionné votre CoreS3, Chrome ou Edge mémorise cette autorisation pour ce navigateur et pour l'origine Web exacte.
 
-> Utilisez toujours la même adresse locale (`http://127.0.0.1:3000`, et non un autre port ni `localhost` si vous avez autorisé `127.0.0.1`) afin que le navigateur conserve votre autorisation.
+> Si vous utilisiez déjà la Local Edition (`http://127.0.0.1:3000`), une première autorisation USB est nécessaire lors de votre première visite sur l'adresse Web HTTPS. Ensuite, la reconnexion automatique fonctionne de manière identique.
 
 ---
 

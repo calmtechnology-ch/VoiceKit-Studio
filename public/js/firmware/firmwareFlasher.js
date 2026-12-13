@@ -7,6 +7,7 @@
  * - Libération systématique du transport après succès ou erreur
  */
 
+import { getRuntimeConfig } from '../platform/resourceResolver.js';
 import { parseFlashOffset, selectFilesForFlashMode } from './firmwareManifest.js';
 import { checkChipCompatibility } from './firmwareValidator.js';
 
@@ -140,9 +141,10 @@ export function mapFlashError(err) {
   };
 }
 
-export async function loadEsptoolModule() {
+export async function loadEsptoolModule(runtimeConfig = null) {
   if (cachedEsptoolModule) return cachedEsptoolModule;
-  const mod = await import('/vendor/esptool-js/bundle.js');
+  const cfg = runtimeConfig || getRuntimeConfig();
+  const mod = await import(cfg.esptoolBundleUrl);
   cachedEsptoolModule = mod;
   return mod;
 }

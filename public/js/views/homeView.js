@@ -117,35 +117,38 @@ export function createHomeView({ container, actions }) {
 
     content.append(title, subtitle, desc);
 
-    // Action principale unique
-    const actionsRow = el('div', 'vk-home-actions');
-    const connectBtn = el(
-      'button',
-      'vk-btn-primary vk-btn-lg',
-      isWaitingPermission
-        ? 'Sélection dans le navigateur…'
-        : isFlashing
-        ? 'Installation en cours…'
-        : 'Connecter mon CoreS3'
-    );
-    connectBtn.type = 'button';
-    connectBtn.id = 'btn-home-connect';
-    connectBtn.disabled = isWaitingPermission || isFlashing || !state.webSerialSupported;
-    connectBtn.addEventListener('click', () => actions.connect());
-    actionsRow.appendChild(connectBtn);
-    content.appendChild(actionsRow);
+    // Action principale unique (uniquement si le navigateur supporte Web Serial en contexte sécurisé)
+    if (state.webSerialSupported) {
+      const actionsRow = el('div', 'vk-home-actions');
+      const connectBtn = el(
+        'button',
+        'vk-btn-primary vk-btn-lg',
+        isWaitingPermission
+          ? 'Sélection dans le navigateur…'
+          : isFlashing
+          ? 'Installation en cours…'
+          : 'Connecter mon CoreS3'
+      );
+      connectBtn.type = 'button';
+      connectBtn.id = 'btn-home-connect';
+      connectBtn.disabled = isWaitingPermission || isFlashing;
+      connectBtn.addEventListener('click', () => actions.connect());
+      actionsRow.appendChild(connectBtn);
+      content.appendChild(actionsRow);
+    }
 
     // Aide discrète pour la première autorisation navigateur
-    if (isWaitingPermission) {
-      const permHint = el(
-        'p',
-        'vk-home-permission-hint',
-        'Sélectionnez votre CoreS3 dans la fenêtre du navigateur. Cette autorisation n’est généralement nécessaire qu’une seule fois.'
-      );
+    if (state.webSerialSupported && isWaitingPermission) {
+      const hintCopy =
+        state.runtimeEdition === 'web'
+          ? 'Sélectionnez votre CoreS3 dans la fenêtre du navigateur. Une première autorisation est nécessaire sur cette adresse Web, puis la connexion sera automatique.'
+          : 'Sélectionnez votre CoreS3 dans la fenêtre du navigateur. Cette autorisation n’est généralement nécessaire qu’une seule fois.';
+      const permHint = el('p', 'vk-home-permission-hint', hintCopy);
       permHint.id = 'home-permission-hint';
       permHint.setAttribute('role', 'status');
       content.appendChild(permHint);
     } else if (
+      state.webSerialSupported &&
       lastDisconnectReason === DISCONNECT_REASONS.UNPLUGGED &&
       (!issue || !issue.code || issue.code === 'USER_CANCELLED')
     ) {
@@ -155,11 +158,13 @@ export function createHomeView({ container, actions }) {
       content.appendChild(discNote);
     }
 
-    // Alerte contextuelle si navigateur non supporté ou erreur de détection (CAS A / CAS B / Port occupé / Lecture)
+    // Alerte contextuelle si navigateur non supporté, origine non sécurisée ou erreur de détection
     if (!state.webSerialSupported) {
       const alert = el('div', 'vk-home-alert is-warn');
       alert.setAttribute('role', 'alert');
-      const friendly = getFriendlyConnectionError('WEB_SERIAL_UNAVAILABLE');
+      alert.id = 'home-browser-unsupported';
+      const capReason = state.browserCapabilityReason || 'WEB_SERIAL_UNAVAILABLE';
+      const friendly = getFriendlyConnectionError(capReason);
       alert.append(
         el('strong', 'vk-home-alert-title', friendly.title),
         el('p', 'vk-home-alert-msg', friendly.message)
@@ -212,29 +217,30 @@ export function createHomeView({ container, actions }) {
     }
 
     // Accès secondaires discrets : installation / récupération + choix manuel si pertinent
-    const recoveryRow = el('div', 'vk-home-subtle');
-    const recoveryLink = el('button', 'vk-link-subtle', 'Installer ou récupérer VoiceKit');
-    recoveryLink.type = 'button';
-    recoveryLink.id = 'btn-home-recovery';
-    recoveryLink.addEventListener('click', () => actions.openFirmwareInstaller());
-    recoveryRow.appendChild(recoveryLink);
+    if (state.webSerialSupported) {
+      const recoveryRow = el('div', 'vk-home-subtle');
+      const recoveryLink = el('button', 'vk-link-subtle', 'Installer ou récupérer VoiceKit');
+      recoveryLink.type = 'button';
+      recoveryLink.id = 'btn-home-recovery';
+      recoveryLink.addEventListener('click', () => actions.openFirmwareInstaller());
+      recoveryRow.appendChild(recoveryLink);
 
-    if (
-      state.webSerialSupported &&
-      !isFlashing &&
-      autoState === AUTO_CONNECT_STATES.MANUALLY_DISCONNECTED &&
-      typeof actions.connectManualPicker === 'function'
-    ) {
-      const sep = el('span', 'vk-inline-sep', '·');
-      sep.setAttribute('aria-hidden', 'true');
-      const otherLink = el('button', 'vk-link-subtle', 'Choisir un autre appareil');
-      otherLink.type = 'button';
-      otherLink.id = 'btn-home-choose-other';
-      otherLink.addEventListener('click', () => actions.connectManualPicker());
-      recoveryRow.append(sep, otherLink);
+      if (
+        !isFlashing &&
+        autoState === AUTO_CONNECT_STATES.MANUALLY_DISCONNECTED &&
+        typeof actions.connectManualPicker === 'function'
+      ) {
+        const sep = el('span', 'vk-inline-sep', '·');
+        sep.setAttribute('aria-hidden', 'true');
+        const otherLink = el('button', 'vk-link-subtle', 'Choisir un autre appareil');
+        otherLink.type = 'button';
+        otherLink.id = 'btn-home-choose-other';
+        otherLink.addEventListener('click', () => actions.connectManualPicker());
+        recoveryRow.append(sep, otherLink);
+      }
+
+      content.appendChild(recoveryRow);
     }
-
-    content.appendChild(recoveryRow);
 
     card.append(visual, content);
     container.appendChild(card);

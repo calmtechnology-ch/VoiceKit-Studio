@@ -1,5 +1,33 @@
 # Changelog — VoiceKit-Studio
 
+## [0.6.0] - 2026-12-13
+
+### Ajouté (Web Edition statique HTTPS — double distribution sans duplication)
+- **Résolution centralisée des ressources (`public/js/platform/resourceResolver.js`)** :
+  - Distinction propre entre `Local Edition` et `Web Edition` via `<meta name="voicekit-runtime" content="local|web">` (aucune détection fragile par nom de domaine).
+  - Résolution relative via `new URL(..., document.baseURI)` compatible racine (`/`), sous-répertoire GitHub Pages (`/VoiceKit-Studio/`) et domaine personnalisé.
+  - Suppression des dépendances directes à `/api/profiles`, `/api/firmware/catalog`, `/api/firmware/official` et `/vendor/esptool-js/bundle.js` dans `profiles.js`, `firmwareReleaseManager.js`, `firmwareManager.js` et `firmwareFlasher.js`.
+- **Détection réelle des capacités navigateur (`public/js/platform/browserCapabilities.js`)** :
+  - Vérification de `window.isSecureContext`, `navigator.serial`, `getPorts()` et `requestPort()`.
+  - Messages dédiés et élégants si Web Serial est indisponible ou si l'origine n'est pas sécurisée (HTTPS), sans bouton de connexion inutilisable ni erreur JavaScript brute.
+- **Chaîne de build, prévisualisation et vérification statique (`tools/build-web.mjs`, `tools/preview-web.mjs`, `tools/verify-web.mjs`)** :
+  - `npm run build:web` : génère `dist-web/` de manière reproductible (`buildId` déterministe, `.nojekyll`, `favicon.svg`, `data/profiles.json`, `data/firmware-catalog.json`, `data/version.json`, firmware générique `v0.4.0` validé sans secrets, `esptool-js v0.7.1` + licence Apache-2.0, CSP stricte).
+  - `npm run preview:web` : serveur strictement statique sur `dist-web/` (support `--base-path /VoiceKit-Studio`, HTTP 404 garanti sur `/api/*`).
+  - `npm run verify:web` : contrôle automatique des fichiers requis, manifestes, tailles/SHA-256, CSP, absence de secrets, absence de `/api/` et de `localhost`/`127.0.0.1`.
+- **Interface, pied de page et confidentialité (`public/index.html`, `public/js/views/infoDialog.js`, `public/favicon.svg`)** :
+  - Design v0.5.2 intégralement conservé.
+  - Pied de page adapté à l'édition (`Web Edition` / `Local Edition`) avec accès discret aux fenêtres **Confidentialité** et **Aide connexion USB**.
+- **Préparation du déploiement GitHub Pages (`.github/workflows/deploy-web.yml`)** :
+  - Workflow manuel (`workflow_dispatch`) à permissions minimales (`contents: read`, `pages: write`, `id-token: write`), protection anti-concurrence et déploiement exclusif de l'artefact `dist-web/` validé.
+- **Tests automatisés et documentation** :
+  - **75 / 75 tests unitaires PASS** (`npm test`), incluant `tests/v060-web-edition.test.mjs`.
+  - **9 / 9 tests navigateur Web Edition PASS** (`npm run test:web`, `playwright.web.config.mjs`, `WEB-A` à `WEB-I` + `WEB-K` avec captures `1366×768` et `1920×1080`, exécutés exclusivement sur `dist-web/` sous `/VoiceKit-Studio/`).
+  - **25 / 25 tests navigateur Local Edition PASS** (`npm run test:e2e`, non-régression complète).
+  - Ajout de `docs/WEB_EDITION.md`, `docs/WEB_DEPLOYMENT.md`, `docs/WEB_SECURITY.md`, `docs/QUICK_TEST_V060.md`, `docs/V060_IMPLEMENTATION_REPORT.md` ; mise à jour de `README.md`, `docs/ARCHITECTURE.md`, `docs/FIRST_SETUP.md`, `docs/TEST_PLAN.md` et `start.bat`.
+
+### Notes techniques
+- Firmware CoreS3 (`v0.4.0`), protocole USB NDJSON v1, bibliothèque `VoiceKit v0.6.7.2`, audio, sauvegarde automatique et sécurité **non modifiés** : **aucun reflashage ni réinitialisation du CoreS3 requis**.
+
 ## [0.5.2] - 2026-12-13
 
 ### Ajouté et amélioré (Connexion intelligente)
