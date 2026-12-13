@@ -3,150 +3,235 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceKit Studio v0.1.0.2 — M5Stack CoreS3</title>
+  <title>VoiceKit Studio v0.2.0 — M5Stack CoreS3</title>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/simple-mode.css" />
 </head>
-<body>
-  <div class="app-shell">
-    <!-- ZONE GAUCHE : Navigation -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="22"/>
-          </svg>
+<body class="mode-simple">
+  <!-- ===================================================================== -->
+  <!-- MODE SIMPLE (v0.2.0 — Configuration interactive en phrases naturelles) -->
+  <!-- ===================================================================== -->
+  <div id="simple-shell" class="mode-shell">
+    <main class="vk-main">
+      <header class="vk-header">
+        <div class="vk-brand">
+          <div class="vk-wave" id="simple-logo-wave" aria-hidden="true"></div>
+          <span><b>VoiceKit</b> Studio</span>
+          <span class="vk-version-tag">v0.2.0</span>
         </div>
-        <div>
-          <div class="brand-title">VoiceKit Studio</div>
-          <div class="brand-version">v0.1.0.2</div>
-        </div>
-      </div>
 
-      <nav class="nav-menu" id="nav-menu" aria-label="Navigation principale">
-        <button class="nav-item active" data-tab="dashboard">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          <span>Tableau de bord</span>
-        </button>
-        <button class="nav-item" data-tab="ai">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-          <span>Intelligence artificielle</span>
-        </button>
-        <button class="nav-item" data-tab="voice">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-          <span>Voix et langue</span>
-        </button>
-        <button class="nav-item" data-tab="personality">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <span>Personnalité</span>
-        </button>
-        <button class="nav-item" data-tab="audio">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-          <span>Audio</span>
-        </button>
-        <button class="nav-item" data-tab="interaction">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
-          <span>Interaction</span>
-        </button>
-        <button class="nav-item" data-tab="profiles">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>Profils</span>
-        </button>
-        <button class="nav-item" data-tab="diagnostics">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span>Diagnostics</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div class="status-row">
-          <span class="status-label">USB</span>
-          <span class="badge badge-neutral" id="sidebar-usb">Déconnecté</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Wi-Fi</span>
-          <span class="badge badge-neutral" id="sidebar-wifi">—</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Firmware</span>
-          <span class="status-val" id="sidebar-fw">—</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">VoiceKit</span>
-          <span class="status-val" id="sidebar-vk">—</span>
-        </div>
-      </div>
-    </aside>
-
-    <!-- ZONE CENTRALE : Configuration -->
-    <main class="main-panel">
-      <header class="topbar">
-        <div class="topbar-title-group">
-          <h1 id="page-title">Tableau de bord</h1>
-          <p id="page-subtitle" class="subtitle">Connectez votre M5Stack CoreS3 en USB pour configurer VoiceKit en direct.</p>
-        </div>
-        <div class="topbar-actions">
-          <span id="sync-badge" class="badge badge-neutral">Hors connexion</span>
-          <div class="topbar-config-group" role="group" aria-label="Actions de configuration">
-            <button id="btn-try" class="btn btn-primary" title="Tester ces réglages sans les conserver après un redémarrage." disabled>Essayer</button>
-            <button id="btn-save" class="btn btn-success" title="Conserver ces réglages sur le CoreS3 après son redémarrage." disabled>Enregistrer</button>
-            <button id="btn-restore" class="btn btn-secondary" title="Revenir aux derniers réglages enregistrés." disabled>Restaurer</button>
+        <div class="vk-header-controls">
+          <div class="vk-mode-switch" role="group" aria-label="Mode d'interface">
+            <button type="button" id="mode-btn-simple" aria-pressed="true">Simple</button>
+            <button type="button" id="mode-btn-expert" aria-pressed="false">Expert</button>
           </div>
-          <span class="topbar-divider" aria-hidden="true"></span>
-          <button id="btn-connect" class="btn btn-primary">Connecter le CoreS3</button>
+
+          <select id="simple-profile-select" class="vk-profile-select" aria-label="Sélecteur de profil"></select>
+
+          <div class="vk-status-group" aria-live="polite">
+            <span id="simple-usb-status" class="vk-status-pill" data-tone="off">CoreS3 déconnecté</span>
+            <span id="simple-wifi-status" class="vk-status-pill" data-tone="off">Wi-Fi non lu</span>
+          </div>
+
+          <button type="button" id="simple-btn-connect" class="vk-btn-primary vk-btn-sm">Connecter le CoreS3</button>
         </div>
       </header>
 
-      <div id="alert-banner" class="alert hidden" role="status"></div>
+      <nav id="simple-tabs" class="vk-tabs" aria-label="Réglages de l'assistant"></nav>
 
-      <section id="view-container" class="view-container"></section>
+      <h2 class="vk-eyebrow">Clique sur les mots en couleur</h2>
+      <div id="simple-phrase" class="vk-phrase"></div>
+      <div id="simple-tab-extras" class="vk-tab-extras"></div>
+
+      <section class="vk-live-panel" aria-label="CoreS3 en direct">
+        <article class="vk-live-left">
+          <div class="vk-live-head">
+            <h2 class="vk-eyebrow">CoreS3 en direct</h2>
+            <span id="simple-live-state" class="vk-pill-badge">Déconnecté</span>
+            <span id="simple-sync-badge" class="vk-pill-badge" data-sync="offline">Hors connexion</span>
+          </div>
+
+          <div id="simple-summary" class="vk-summary" aria-live="polite">
+            CoreS3 déconnecté. Prépare tes réglages localement ou connecte le CoreS3 en USB.
+          </div>
+
+          <div class="vk-action-row">
+            <button type="button" id="simple-voice-btn" class="vk-voice-btn" data-tone="disabled" disabled>INDISPONIBLE</button>
+            <span class="vk-action-divider" aria-hidden="true"></span>
+            <button type="button" id="simple-btn-try" class="vk-btn-ghost" title="Tester ces réglages en RAM sur le CoreS3 sans écriture permanente." disabled>Essayer</button>
+            <button type="button" id="simple-btn-save" class="vk-btn-primary" title="Appliquer et enregistrer durablement sur le CoreS3." disabled>Enregistrer</button>
+            <button type="button" id="simple-btn-restore" class="vk-btn-ghost" title="Recharger les derniers réglages enregistrés sur le CoreS3." disabled>Restaurer</button>
+          </div>
+
+          <small id="simple-info" class="vk-info" role="status"></small>
+        </article>
+
+        <button type="button" id="simple-device" class="vk-device is-offline" aria-label="CoreS3 · Hors ligne" disabled>
+          <small id="simple-device-mode">Gemini · Hors ligne</small>
+          <span class="vk-wave" id="simple-device-wave" aria-hidden="true"></span>
+          <strong id="simple-device-screen" class="vk-device-screen" aria-live="polite">Hors ligne</strong>
+          <span class="vk-device-meter" aria-hidden="true"><span id="simple-device-meter" class="vk-device-meter-bar"></span></span>
+        </button>
+      </section>
+
+      <footer class="vk-footer">
+        <span>VoiceKit Studio v0.2.0 · Opérations vocales réelles sur M5Stack CoreS3 (Web Serial)</span>
+        <span>Clés API protégées dans firmware/include/secrets.h</span>
+      </footer>
     </main>
 
-    <!-- ZONE DROITE : CoreS3 en direct -->
-    <aside class="live-panel">
-      <div class="live-panel-header">
-        <h2>CoreS3 en direct</h2>
-        <span class="badge badge-neutral" id="live-state-badge">HORS LIGNE</span>
-      </div>
+    <dialog id="simple-field-dialog" class="vk-dialog"></dialog>
+  </div>
 
-      <div class="cores3-bezel">
-        <div class="cores3-screen" id="cores3-screen">
-          <div class="cs3-header">
-            <span class="cs3-name" id="cs3-name">—</span>
-            <div class="cs3-right-badges">
-              <span class="cs3-wifi-dot" id="cs3-wifi-dot" title="État Wi-Fi"></span>
-              <span class="cs3-provider" id="cs3-provider">—</span>
-            </div>
+  <!-- ===================================================================== -->
+  <!-- MODE EXPERT (v0.1.0.2 intégralement conservé)                         -->
+  <!-- ===================================================================== -->
+  <div id="expert-shell" class="mode-shell" hidden>
+    <div class="app-shell">
+      <!-- ZONE GAUCHE : Navigation -->
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+            </svg>
           </div>
-          <div class="cs3-body">
-            <div class="cs3-state-row">
-              <span class="cs3-state-pill" id="cs3-state-pill">HORS LIGNE</span>
-              <span class="cs3-vol" id="cs3-vol">—</span>
-            </div>
-            <div class="cs3-meta">
-              <span>Voix : <strong id="cs3-voice">—</strong></span>
-            </div>
-            <div class="cs3-meter-wrap" title="Niveau d'activité vocale">
-              <div class="cs3-meter-bar" id="cs3-meter-bar" style="width: 0%"></div>
-            </div>
-            <div class="cs3-info" id="cs3-info">Connectez le CoreS3 en USB.</div>
-          </div>
-          <div class="cs3-footer-btns">
-            <button type="button" class="cs3-main-btn tone-disabled" id="cs3-main-btn" disabled>INDISPONIBLE</button>
+          <div>
+            <div class="brand-title">VoiceKit Studio</div>
+            <div class="brand-version">v0.2.0</div>
           </div>
         </div>
-        <div class="cores3-brand-label">M5Stack CoreS3 · 320 × 240</div>
-      </div>
 
-      <div class="live-events">
-        <div class="live-events-header">
-          <h3>Événements récents</h3>
-          <button id="btn-clear-mini-log" class="btn-link">Effacer</button>
+        <nav class="nav-menu" id="nav-menu" aria-label="Navigation principale">
+          <button class="nav-item active" data-tab="dashboard">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            <span>Tableau de bord</span>
+          </button>
+          <button class="nav-item" data-tab="ai">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            <span>Intelligence artificielle</span>
+          </button>
+          <button class="nav-item" data-tab="voice">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+            <span>Voix et langue</span>
+          </button>
+          <button class="nav-item" data-tab="personality">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Personnalité</span>
+          </button>
+          <button class="nav-item" data-tab="audio">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span>Audio</span>
+          </button>
+          <button class="nav-item" data-tab="interaction">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Interaction</span>
+          </button>
+          <button class="nav-item" data-tab="profiles">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Profils</span>
+          </button>
+          <button class="nav-item" data-tab="diagnostics">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span>Diagnostics</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="status-row">
+            <span class="status-label">USB</span>
+            <span class="badge badge-neutral" id="sidebar-usb">Déconnecté</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Wi-Fi</span>
+            <span class="badge badge-neutral" id="sidebar-wifi">—</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Firmware</span>
+            <span class="status-val" id="sidebar-fw">—</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">VoiceKit</span>
+            <span class="status-val" id="sidebar-vk">—</span>
+          </div>
         </div>
-        <ul id="live-events-list" class="events-list"></ul>
-      </div>
-    </aside>
+      </aside>
+
+      <!-- ZONE CENTRALE : Configuration -->
+      <main class="main-panel">
+        <header class="topbar">
+          <div class="topbar-title-group">
+            <h1 id="page-title">Tableau de bord</h1>
+            <p id="page-subtitle" class="subtitle">Connectez votre M5Stack CoreS3 en USB pour configurer VoiceKit en direct.</p>
+          </div>
+          <div class="topbar-actions">
+            <div class="expert-mode-switch" role="group" aria-label="Mode d'interface">
+              <button type="button" id="expert-btn-simple" aria-pressed="false">Simple</button>
+              <button type="button" id="expert-btn-expert" aria-pressed="true">Expert</button>
+            </div>
+            <span id="sync-badge" class="badge badge-neutral">Hors connexion</span>
+            <div class="topbar-config-group" role="group" aria-label="Actions de configuration">
+              <button id="btn-try" class="btn btn-primary" title="Tester ces réglages sans les conserver après un redémarrage." disabled>Essayer</button>
+              <button id="btn-save" class="btn btn-success" title="Conserver ces réglages sur le CoreS3 après son redémarrage." disabled>Enregistrer</button>
+              <button id="btn-restore" class="btn btn-secondary" title="Revenir aux derniers réglages enregistrés." disabled>Restaurer</button>
+            </div>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <button id="btn-connect" class="btn btn-primary">Connecter le CoreS3</button>
+          </div>
+        </header>
+
+        <div id="alert-banner" class="alert hidden" role="status"></div>
+
+        <section id="view-container" class="view-container"></section>
+      </main>
+
+      <!-- ZONE DROITE : CoreS3 en direct -->
+      <aside class="live-panel">
+        <div class="live-panel-header">
+          <h2>CoreS3 en direct</h2>
+          <span class="badge badge-neutral" id="live-state-badge">HORS LIGNE</span>
+        </div>
+
+        <div class="cores3-bezel">
+          <div class="cores3-screen" id="cores3-screen">
+            <div class="cs3-header">
+              <span class="cs3-name" id="cs3-name">—</span>
+              <div class="cs3-right-badges">
+                <span class="cs3-wifi-dot" id="cs3-wifi-dot" title="État Wi-Fi"></span>
+                <span class="cs3-provider" id="cs3-provider">—</span>
+              </div>
+            </div>
+            <div class="cs3-body">
+              <div class="cs3-state-row">
+                <span class="cs3-state-pill" id="cs3-state-pill">HORS LIGNE</span>
+                <span class="cs3-vol" id="cs3-vol">—</span>
+              </div>
+              <div class="cs3-meta">
+                <span>Voix : <strong id="cs3-voice">—</strong></span>
+              </div>
+              <div class="cs3-meter-wrap" title="Niveau d'activité vocale">
+                <div class="cs3-meter-bar" id="cs3-meter-bar" style="width: 0%"></div>
+              </div>
+              <div class="cs3-info" id="cs3-info">Connectez le CoreS3 en USB.</div>
+            </div>
+            <div class="cs3-footer-btns">
+              <button type="button" class="cs3-main-btn tone-disabled" id="cs3-main-btn" disabled>INDISPONIBLE</button>
+            </div>
+          </div>
+          <div class="cores3-brand-label">M5Stack CoreS3 · 320 × 240</div>
+        </div>
+
+        <div class="live-events">
+          <div class="live-events-header">
+            <h3>Événements récents</h3>
+            <button id="btn-clear-mini-log" class="btn-link">Effacer</button>
+          </div>
+          <ul id="live-events-list" class="events-list"></ul>
+        </div>
+      </aside>
+    </div>
   </div>
 
   <input type="file" id="hidden-import-input" accept=".json,application/json" class="hidden" />

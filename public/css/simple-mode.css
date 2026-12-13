@@ -1,0 +1,1092 @@
+/* ============================================================================
+ * VoiceKit Studio v0.2.0 — Mode Simple (Interactive Configuration)
+ * Identité visuelle fidèle à docs/mockups/VoiceKit-Studio-v2.html
+ * Strictement scopé sur body.mode-simple et classes .vk-* pour ne pas altérer
+ * le Mode Expert existant (public/css/style.css).
+ * ============================================================================ */
+
+:root {
+  --vk-bg-deep: #08686f;
+  --vk-bg-glow: #258e92;
+  --vk-lime: #e1ff67;
+  --vk-lime-hover: #efffa2;
+  --vk-ink-dark: #163b36;
+  --vk-text-soft: #d1eeee;
+  --vk-text-label: #c2e8e8;
+  --vk-glass: rgba(255, 255, 255, 0.08);
+  --vk-glass-border: rgba(255, 255, 255, 0.22);
+  --vk-danger: #f87171;
+  --vk-danger-bg: #dc2626;
+  --vk-warn: #fed785;
+}
+
+/* Bascule instantanée Simple / Expert */
+.mode-shell[hidden] {
+  display: none !important;
+}
+
+body.mode-simple {
+  margin: 0;
+  background: radial-gradient(ellipse at 90% 0, var(--vk-bg-glow), transparent 70%), var(--vk-bg-deep);
+  color: #ffffff;
+  font: 16px 'Segoe UI', system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+}
+
+/* Bouton bascule Mode Simple dans le Mode Expert */
+.expert-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: #e2e8f0;
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.expert-mode-switch button {
+  border: none;
+  background: transparent;
+  color: #334155;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.expert-mode-switch button[aria-pressed='true'] {
+  background: #08686f;
+  color: #ffffff;
+}
+
+/* Conteneur principal Mode Simple */
+.vk-main {
+  width: min(1180px, 93%);
+  margin: 0 auto;
+  padding: clamp(14px, 3vh, 32px) 0 clamp(16px, 2.5vh, 28px);
+}
+
+/* En-tête */
+.vk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding-bottom: clamp(12px, 2vh, 18px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.vk-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(21px, 2vw, 25px);
+  letter-spacing: -0.03em;
+}
+
+.vk-brand b {
+  font-weight: 700;
+}
+
+.vk-version-tag {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--vk-text-soft);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.vk-wave {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.vk-wave i {
+  display: block;
+  background: var(--vk-lime);
+  width: 4px;
+  border-radius: 9px;
+  transition: transform 0.2s ease;
+}
+
+.vk-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Sélecteur Simple / Expert */
+.vk-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.vk-mode-switch button {
+  border: 0;
+  background: transparent;
+  color: #e2f8f6;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.vk-mode-switch button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vk-mode-switch button[aria-pressed='true'] {
+  background: var(--vk-lime);
+  color: var(--vk-ink-dark);
+}
+
+/* Sélecteur de profil */
+.vk-profile-select {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 7px 28px 7px 13px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--vk-lime) 50%),
+    linear-gradient(135deg, var(--vk-lime) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.vk-profile-select option {
+  background: #0b4f54;
+  color: #ffffff;
+}
+
+/* Pastilles d'état réelles USB & Wi-Fi */
+.vk-status-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vk-status-pill {
+  font-size: 13px;
+  color: #e2f8f6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.vk-status-pill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.18);
+}
+
+.vk-status-pill[data-tone='good']::before {
+  background: var(--vk-lime);
+  box-shadow: 0 0 0 4px rgba(225, 255, 103, 0.18);
+}
+
+.vk-status-pill[data-tone='warn']::before {
+  background: var(--vk-warn);
+  box-shadow: 0 0 0 4px rgba(254, 215, 133, 0.18);
+}
+
+/* Boutons généraux Mode Simple */
+.vk-main button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.vk-btn-ghost,
+.vk-btn-primary,
+.vk-btn-danger,
+.vk-tab-btn,
+.vk-voice-btn {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  padding: 9px 17px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.vk-btn-ghost:hover:not(:disabled),
+.vk-tab-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.17);
+}
+
+.vk-btn-primary,
+.vk-tab-btn[aria-pressed='true'] {
+  background: var(--vk-lime);
+  color: var(--vk-ink-dark);
+  font-weight: 650;
+  border-color: transparent;
+}
+
+.vk-btn-primary:hover:not(:disabled),
+.vk-tab-btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--vk-lime-hover);
+}
+
+.vk-btn-danger {
+  background: var(--vk-danger-bg);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 650;
+}
+
+.vk-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.vk-btn-sm {
+  padding: 7px 14px;
+  font-size: 13px;
+}
+
+.vk-main button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Navigation 7 onglets */
+.vk-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: clamp(14px, 2.4vh, 24px) 0 clamp(16px, 2.6vh, 28px);
+}
+
+.vk-eyebrow {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-weight: 650;
+  color: var(--vk-text-label);
+  margin: 0;
+}
+
+/* Phrase interactive principale */
+.vk-phrase {
+  font-size: clamp(24px, 2.85vw, 40px);
+  font-weight: 300;
+  line-height: 1.52;
+  letter-spacing: -0.03em;
+  margin: 10px 0 clamp(14px, 2.2vh, 24px);
+  min-height: 2.8em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.vk-field {
+  font: inherit;
+  font-weight: 400;
+  letter-spacing: inherit;
+  color: var(--vk-lime);
+  border: 0;
+  border-radius: 4px;
+  border-bottom: 1px dashed rgba(225, 255, 103, 0.72);
+  padding: 0 3px;
+  line-height: 1.24;
+  background: transparent;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: background 0.15s ease;
+}
+
+.vk-field:hover {
+  background: rgba(225, 255, 103, 0.12);
+}
+
+.vk-field::after {
+  content: '';
+  display: inline-block;
+  width: 0.17em;
+  height: 0.17em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.2em) rotate(45deg);
+  margin: 0 0.08em 0 0.24em;
+}
+
+/* Valeurs en lecture seule (Connexion) — distinctes des champs modifiables */
+.vk-readonly {
+  font-weight: 500;
+  padding: 0.02em 0.34em;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.vk-readonly.tone-good {
+  background: rgba(225, 255, 103, 0.18);
+  color: #ecff9d;
+}
+
+.vk-readonly.tone-warn {
+  background: rgba(254, 215, 133, 0.2);
+  color: #ffe3a8;
+}
+
+/* Élément indisponible */
+.vk-unavailable {
+  font-weight: 400;
+  color: var(--vk-text-soft);
+  border-bottom: 1px dotted rgba(209, 238, 238, 0.55);
+  cursor: help;
+}
+
+/* Bouton haut-parleur inline à côté de la voix */
+.vk-inline-speaker {
+  padding: 0;
+  width: 1.05em;
+  height: 1.05em;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  color: var(--vk-lime);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  margin-left: 7px;
+  font-size: 0.88em;
+}
+
+.vk-inline-speaker svg {
+  width: 56%;
+  height: 56%;
+}
+
+.vk-inline-speaker:hover:not(:disabled) {
+  background: rgba(225, 255, 103, 0.22);
+}
+
+.vk-inline-speaker.is-active {
+  background: var(--vk-lime);
+  color: var(--vk-ink-dark);
+}
+
+.vk-inline-action {
+  font: inherit;
+  font-weight: 500;
+  color: var(--vk-lime);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--vk-lime);
+  padding: 0 2px;
+}
+
+/* Zone complémentaire légère sous la phrase */
+.vk-tab-extras {
+  margin-bottom: clamp(14px, 2.2vh, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vk-subtle-note {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--vk-text-soft);
+  line-height: 1.5;
+}
+
+.vk-inline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 15px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 14px;
+}
+
+.vk-inline-banner.is-warn {
+  background: rgba(254, 215, 133, 0.16);
+  border-color: rgba(254, 215, 133, 0.45);
+  color: #fff3d1;
+}
+
+.vk-profile-strip,
+.vk-extra-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vk-strip-label {
+  font-size: 13px;
+  color: var(--vk-text-soft);
+  margin-right: 4px;
+}
+
+.vk-chip-btn {
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.vk-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.vk-chip-btn[aria-pressed='true'] {
+  background: rgba(225, 255, 103, 0.22);
+  border-color: var(--vk-lime);
+  color: var(--vk-lime);
+  font-weight: 600;
+}
+
+.vk-rms-pill {
+  font-size: 13px;
+  color: var(--vk-text-soft);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.vk-rms-pill.is-warn {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.35);
+}
+
+/* Sections dépliables */
+.vk-details {
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.vk-details summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  color: #e2f8f6;
+}
+
+.vk-prompt-box {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #e2f8f6;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.vk-adv-grid,
+.vk-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.vk-adv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--vk-text-soft);
+}
+
+.vk-adv-input {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: #ffffff;
+  font: inherit;
+}
+
+.vk-kv-item {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vk-kv-k {
+  font-size: 11.5px;
+  color: var(--vk-text-soft);
+}
+
+.vk-kv-v {
+  font-size: 13.5px;
+}
+
+.vk-log-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vk-log-error {
+  color: #fecaca;
+}
+
+.vk-log-warn {
+  color: #fde68a;
+}
+
+.vk-log-empty {
+  color: var(--vk-text-soft);
+}
+
+/* Aperçu futur (Actions) */
+.vk-future-card {
+  background: rgba(0, 0, 0, 0.16);
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 16px;
+  padding: 14px 18px;
+}
+
+.vk-future-tag {
+  display: inline-block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--vk-warn);
+  margin-bottom: 6px;
+}
+
+.vk-future-example {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #e2f8f6;
+}
+
+/* Panneau CoreS3 en direct (fidèle à la maquette) */
+.vk-live-panel {
+  background: var(--vk-glass);
+  border: 1px solid var(--vk-glass-border);
+  border-radius: 24px;
+  padding: clamp(18px, 2.4vh, 26px) clamp(20px, 2.5vw, 30px);
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.vk-live-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.vk-live-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vk-pill-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.vk-pill-badge[data-sync='saved'] {
+  background: rgba(225, 255, 103, 0.2);
+  color: var(--vk-lime);
+}
+
+.vk-pill-badge[data-sync='pending_changes'],
+.vk-pill-badge[data-sync='reboot_required'] {
+  background: rgba(254, 215, 133, 0.22);
+  color: #ffe5a8;
+}
+
+.vk-pill-badge[data-sync='sync_needed'] {
+  background: rgba(220, 38, 38, 0.38);
+  color: #fecaca;
+}
+
+.vk-summary {
+  margin: 10px 0 16px;
+  font-size: clamp(15px, 1.35vw, 17.5px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vk-summary.is-error {
+  color: #fecaca;
+}
+
+.vk-action-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+/* Bouton vocal principal selon tonalité réelle getContextualButtonSpec */
+.vk-voice-btn[data-tone='green'] {
+  background: var(--vk-lime);
+  color: var(--vk-ink-dark);
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.vk-voice-btn[data-tone='green']:hover:not(:disabled) {
+  background: var(--vk-lime-hover);
+}
+
+.vk-voice-btn[data-tone='blue'] {
+  background: #38bdf8;
+  color: #082f49;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.vk-voice-btn[data-tone='orange'] {
+  background: #fb923c;
+  color: #431407;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.vk-voice-btn[data-tone='red'] {
+  background: var(--vk-danger-bg);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.vk-voice-btn[data-tone='disabled'] {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--vk-text-soft);
+}
+
+.vk-action-divider {
+  width: 1px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 3px;
+}
+
+.vk-info {
+  display: block;
+  margin-top: 12px;
+  min-height: 19px;
+  font-size: 13.5px;
+  color: var(--vk-text-soft);
+}
+
+.vk-info[data-tone='error'] {
+  color: #fecaca;
+}
+
+.vk-info[data-tone='warning'] {
+  color: #fde68a;
+}
+
+/* Représentation graphique du CoreS3 (fidèle à #device de la maquette) */
+.vk-device {
+  width: 196px;
+  aspect-ratio: 4 / 3;
+  background: #10292d;
+  border: 8px solid #142023;
+  outline: 2px solid #a0babc;
+  border-radius: 19px;
+  box-shadow: 0 9px 0 #56787b, 0 18px 25px rgba(0, 48, 57, 0.42);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 8px;
+  flex-shrink: 0;
+  color: #ffffff;
+}
+
+.vk-device:hover:not(:disabled) {
+  background: #13373c;
+}
+
+.vk-device.is-offline {
+  opacity: 0.85;
+}
+
+.vk-device.is-error {
+  outline-color: #f87171;
+}
+
+.vk-device .vk-wave {
+  height: 36px;
+  justify-content: center;
+}
+
+.vk-device.is-live .vk-wave i {
+  animation: vk-talk 0.55s infinite alternate;
+}
+
+.vk-device.is-live .vk-wave i:nth-child(odd) {
+  animation-delay: -0.37s;
+}
+
+@keyframes vk-talk {
+  to {
+    transform: scaleY(0.25);
+  }
+}
+
+.vk-device small {
+  font-size: 11.5px;
+  color: var(--vk-text-soft);
+}
+
+.vk-device-screen {
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.vk-device-meter {
+  width: 82%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.vk-device-meter-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--vk-lime);
+  transition: width 0.12s linear;
+}
+
+/* Pied de page */
+.vk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--vk-text-soft);
+}
+
+/* Fenêtre contextuelle (<dialog>) */
+.vk-dialog {
+  position: fixed;
+  margin: 0;
+  border: 0;
+  border-radius: 18px;
+  padding: 14px;
+  background: #f6fffc;
+  color: #123f41;
+  width: min(350px, 94vw);
+  box-shadow: 0 14px 55px rgba(0, 43, 51, 0.45);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.vk-dialog.vk-dialog-wide {
+  width: min(460px, 94vw);
+}
+
+.vk-dialog::backdrop {
+  background: rgba(0, 38, 41, 0.34);
+}
+
+.vk-dialog-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  color: #366567;
+  margin: 4px 8px 6px;
+}
+
+.vk-dialog-hint {
+  margin: 0 8px 10px;
+  font-size: 12.5px;
+  color: #4b7476;
+  line-height: 1.4;
+}
+
+.vk-dialog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vk-dialog-scroll {
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.vk-dialog-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 4px 10px;
+}
+
+.vk-pill-btn {
+  border: 1px solid #b8d6d4;
+  background: #ffffff;
+  color: #123f41;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.vk-pill-btn[aria-pressed='true'] {
+  background: #08686f;
+  color: #ffffff;
+  border-color: #08686f;
+}
+
+.vk-dialog-option {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: transparent;
+  color: #123f41;
+  cursor: pointer;
+}
+
+.vk-dialog-option:hover:not(:disabled) {
+  background: #daeeeb;
+}
+
+.vk-dialog-option[aria-pressed='true'] {
+  background: var(--vk-lime);
+  color: var(--vk-ink-dark);
+  font-weight: 650;
+}
+
+.vk-dialog-option.is-unavailable {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vk-opt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+
+.vk-opt-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(18, 63, 65, 0.1);
+}
+
+.vk-opt-sub {
+  font-size: 12px;
+  color: #476d6f;
+  margin-top: 2px;
+}
+
+.vk-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vk-range-readout {
+  text-align: center;
+  font-size: 22px;
+  font-weight: 650;
+  color: #08686f;
+}
+
+.vk-range-input {
+  width: 100%;
+  accent-color: #08797c;
+}
+
+.vk-range-bounds {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #4b7476;
+}
+
+.vk-text-input,
+.vk-textarea-input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #85a9a6;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  color: #123f41;
+  background: #ffffff;
+}
+
+.vk-textarea-input {
+  resize: vertical;
+  min-height: 110px;
+}
+
+.vk-char-counter {
+  font-size: 12px;
+  color: #4b7476;
+  text-align: right;
+}
+
+.vk-char-counter.is-limit {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.vk-dialog-error {
+  font-size: 12.5px;
+  color: #b91c1c;
+  min-height: 16px;
+}
+
+.vk-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.vk-dialog-actions .vk-btn-primary {
+  flex: 1;
+  text-align: center;
+}
+
+.vk-dialog-actions .vk-btn-ghost {
+  color: #123f41;
+  border-color: #9ec0bd;
+}
+
+.vk-dialog-cancel {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  text-align: center;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: transparent;
+  color: #366567;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.vk-dialog-cancel:hover {
+  background: #e5f3f1;
+}
+
+/* Accessibilité clavier */
+body.mode-simple :focus-visible,
+.vk-dialog :focus-visible {
+  outline: 3px solid #ffbc57;
+  outline-offset: 3px;
+}
+
+/* Optimisations PC portables 1366x768 et 1280x720 : tout visible sans scroll */
+@media (max-height: 780px) and (min-width: 761px) {
+  .vk-main {
+    padding: 12px 0 14px;
+  }
+  .vk-header {
+    padding-bottom: 10px;
+  }
+  .vk-tabs {
+    margin: 12px 0 16px;
+  }
+  .vk-tab-btn {
+    padding: 7px 14px;
+    font-size: 13.5px;
+  }
+  .vk-phrase {
+    font-size: clamp(22px, 2.5vw, 33px);
+    margin: 6px 0 14px;
+    min-height: 2.3em;
+  }
+  .vk-live-panel {
+    padding: 16px 22px;
+  }
+  .vk-summary {
+    margin: 6px 0 12px;
+  }
+  .vk-device {
+    width: 178px;
+  }
+}
+
+@media (max-width: 820px) {
+  .vk-live-panel {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 16px 22px;
+  }
+  .vk-device {
+    margin: 0 auto;
+  }
+  .vk-phrase {
+    font-size: clamp(22px, 5.2vw, 32px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vk-device.is-live .vk-wave i {
+    animation: none;
+  }
+}

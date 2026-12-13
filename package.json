@@ -1,6 +1,6 @@
 {
   "name": "voicekit-studio",
-  "version": "0.1.0.2",
+  "version": "0.2.0",
   "description": "Application Web locale de configuration et de test d'un assistant vocal VoiceKit sur M5Stack CoreS3 via Web Serial.",
   "private": true,
   "scripts": {

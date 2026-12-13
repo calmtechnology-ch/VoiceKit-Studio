@@ -1,5 +1,26 @@
 # Changelog — VoiceKit-Studio
 
+## [0.2.0] - 2026-12-13
+
+### Ajouté (Interactive Configuration)
+- **Mode Simple par phrases interactives** (affiché par défaut) fidèle à la maquette `docs/mockups/VoiceKit-Studio-v2.html` :
+  - Identité visuelle turquoise sombre (`#08686f` / `#258e92`), accent `#E1FF67`, logo onde sonore, panneaux translucides et dimensions responsives `clamp()` optimisées pour `1920×1080`, `1600×900`, `1366×768` et `1280×720`.
+  - Moteur générique de phrases interactives (`public/js/simple/` : `capabilityResolver.js`, `fieldEditor.js`, `sentenceRenderer.js`, `sentenceDefinitions.js`, `livePanel.js`, `simpleView.js` + `public/css/simple-mode.css`) construit exclusivement avec les API DOM (zéro `innerHTML`, zéro dépendance externe).
+  - 7 onglets synchronisés : **Conversation**, **Personnalité**, **Écoute**, **Audio**, **Actions**, **Connexion** et **Avancé**.
+  - Fenêtres contextuelles (`<dialog>`) ancrées au mot cliqué : listes de sélection, sélecteur de voix filtrable par genre, champs texte et multiligne avec compteur de caractères, curseurs numériques (volume, seuils VAD), fermeture `Échap` et restauration du focus.
+  - Bouton haut-parleur inline à côté de la voix réutilisant `voicePreview.js` pour une lecture réelle sur le CoreS3 (`test_voice`, sans `window.speechSynthesis`).
+  - Panneau **CoreS3 en direct** synchronisé avec les états réels du matériel (`getContextualButtonSpec()`, `computeConfigActionStates()`, onde animée uniquement sur activité réelle, priorité `STOP`).
+- **Double mode `[ Simple ] [ Expert ]`** dans l'en-tête :
+  - Bascule instantanée sans reconnexion USB ni perte de modification ; mémorisation uniquement de la préférence d'affichage dans `localStorage`.
+  - Mode Expert `v0.1.0.2` intégralement conservé.
+- **Protection des réglages hors connexion** : aucune fausse connexion, catalogues locaux identifiés comme non vérifiés hors ligne, et confirmation explicite à la connexion USB si un brouillon local diffère du CoreS3.
+- **Tests automatisés et documentation v0.2.0** :
+  - Ajout de `tests/interactive-config.test.mjs` (19/19 tests automatisés passants au total).
+  - Création de `docs/V020_INTEGRATION_ANALYSIS.md`, `docs/INTERACTIVE_CONFIGURATION.md`, `docs/QUICK_TEST_V020.md` et `docs/V020_IMPLEMENTATION_REPORT.md`.
+
+### Notes techniques
+- Aucune modification du firmware (`v0.1.0.2`) ni de `VoiceKit v0.6.7.2` : aucun reflashage du CoreS3 requis.
+
 ## [0.1.0.2] - 2026-12-12
 
 ### Amélioré (Simplification de l'ergonomie)

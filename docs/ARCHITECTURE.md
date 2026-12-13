@@ -1,4 +1,4 @@
-# Architecture — VoiceKit-Studio v0.1.0
+# Architecture — VoiceKit-Studio v0.2.0
 
 ## 1. Vue d'ensemble
 
@@ -46,10 +46,10 @@ VoiceKit-Studio est composé de deux sous-systèmes indépendants communiquant e
 ## 3. Application Web (`server.js` + `public/`)
 
 - **`server.js`** : Serveur HTTP Node.js pur (zéro dépendance externe, zéro CDN), écoute sur `127.0.0.1:3000`, sert `public/` et `profiles/`.
-- **Architecture 3 zones** :
-  - **Zone gauche** : Navigation (8 rubriques) + badges d'état temps réel (USB, Wi-Fi, version firmware, version VoiceKit).
-  - **Zone centrale** : Formulaires de configuration structurés avec sections avancées repliables.
-  - **Zone droite** : Représentation fidèle du M5Stack CoreS3 (écran 320×240 synchronisé par événements réels), boutons d'action directe (`Tester la voix`, `Parler`, `Terminer`, `STOP`) et journal des événements récents.
+- **Double mode d'interface (`Simple` / `Expert`) partageant strictement le même noyau** (`app.js`, `serialClient.js`, `configuration.js`, `voicePreview.js`, `profiles.js`, `diagnostics.js`) :
+  - **Mode Simple (`public/js/simple/` + `public/css/simple-mode.css`)** : moteur déclaratif de phrases interactives (`sentenceRenderer.js`, `sentenceDefinitions.js`, `fieldEditor.js`, `capabilityResolver.js`, `livePanel.js`, `simpleView.js`) sur 7 onglets (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`) et panneau CoreS3 en direct.
+  - **Mode Expert (`public/js/ui.js` + `public/css/style.css`)** : architecture 3 zones (Navigation 8 rubriques, Configuration, CoreS3 en direct).
+  - Bascule instantanée sans reconnexion USB ni duplication d'événements série. Seule la préférence d'affichage (`simple` | `expert`) est mémorisée dans `localStorage`.
 - **Séparation des 3 états de configuration** :
   1. `draftConfig` : en cours d'édition dans le navigateur.
   2. `appliedConfig` : appliquée en RAM sur le CoreS3.

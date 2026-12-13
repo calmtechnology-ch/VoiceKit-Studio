@@ -1,4 +1,6 @@
-# Plan de validation matérielle QUICK & UX — VoiceKit-Studio v0.1.0.2
+# Plan de validation matérielle QUICK & UX — VoiceKit-Studio v0.2.0
+
+> **Note v0.2.0** : Pour la campagne de validation matérielle spécifique à la nouvelle interface de configuration interactive (`v0.2.0`), utiliser en priorité **[docs/QUICK_TEST_V020.md](QUICK_TEST_V020.md)** (`QUICK-01` à `QUICK-10`). Les contrôles `UX-01` à `UX-05` et les historiques `v0.1.0.x` ci-dessous restent conservés pour suivi.
 
 > **Règle de sincérité** : Tous les tests matériels ci-dessous qui n'ont pas encore été exécutés sur le CoreS3 physique restent marqués **`NON TESTÉ`**. Les validations QUICK-01 à QUICK-05 réussies sur v0.1.0.1 sont conservées pour suivi, et la validation matérielle reprendra avec `UX-01` à `UX-05` puis `QUICK-06`.
 

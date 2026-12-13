@@ -1,4 +1,4 @@
-# VoiceKit-Studio v0.1.0.2
+# VoiceKit-Studio v0.2.0 — Interactive Configuration
 
 Application Web locale permettant de **configurer, personnaliser, tester et sauvegarder** un assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) directement sur un **M5Stack CoreS3 (ESP32-S3)** connecté en USB via **Web Serial API** — sans modifier le code C++, sans recompiler et sans reflasher à chaque réglage.
 
@@ -10,10 +10,12 @@ Toutes les opérations vocales (synthèse vocale, capture microphone, rejet du s
 
 - **Firmware CoreS3 (`firmware/`)** : C++17 / Arduino / PlatformIO, basé sur `VoiceKit v0.6.7.2` (`VoxCoreVoice` + `VoiceInteractionController` + `VoiceCaptureValidator`), `M5Unified` / `M5GFX` (affichage tactile autonome 320×240 à rotation native `0`), `ArduinoJson v7` et `Preferences` (NVS).
 - **Serveur local (`server.js`)** : Node.js natif (aucune dépendance npm externe, aucun CDN), écoute sur `http://127.0.0.1:3000`.
-- **Interface Web (`public/`)** : HTML5 / CSS / JavaScript vanilla en 3 zones (Navigation, Configuration, CoreS3 en direct).
+- **Interface Web (`public/`)** : HTML5 / CSS / JavaScript vanilla ES Modules proposant deux modes instantanés partageant le même noyau applicatif et la même connexion USB :
+  - **Mode Simple** (par défaut) : configuration par phrases interactives en langage naturel (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`) et panneau CoreS3 en direct.
+  - **Mode Expert** : interface complète 3 zones de la v0.1.0.2 (Navigation, Configuration, CoreS3 en direct).
 - **Profils préconfigurés (`profiles/`)** : 6 profils JSON prêts à l'emploi (Oscar, English Teacher, Traducteur, Assistant scientifique, Conteur, Personnalisé), strictement sans secrets.
 
-Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/REUSE_ANALYSIS.md](docs/REUSE_ANALYSIS.md) et [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/INTERACTIVE_CONFIGURATION.md](docs/INTERACTIVE_CONFIGURATION.md), [docs/V020_INTEGRATION_ANALYSIS.md](docs/V020_INTEGRATION_ANALYSIS.md), [docs/QUICK_TEST_V020.md](docs/QUICK_TEST_V020.md) et [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ---
 
@@ -116,11 +118,13 @@ Si Chrome affiche *« Port série occupé »* ou *« Failed to open serial port 
 
 ---
 
-## Limites connues (v0.1.0)
+## Limites connues (v0.2.0)
 
-- Mode d'interaction actif : **Push-to-Talk à 2 clics** uniquement (les modes conversation continue et Wake Word sont prévus pour une version ultérieure).
+- Firmware CoreS3 inchangé (`v0.1.0.2` / `VoiceKit v0.6.7.2`) : aucun reflashage requis pour passer de v0.1.0.2 à v0.2.0.
+- Mode d'interaction actif : **Push-to-Talk à 2 clics** uniquement (les modes conversation continue, maintien du bouton, arrêt automatique après silence et Wake Word sont affichés comme indisponibles dans le sélecteur d'Écoute).
+- Les **actions personnalisées** (GPIO, MQTT, domotique) ne sont pas encore supportées par le firmware actuel.
 - Pas de réglage natif du débit de parole (`speakingRate`) ni du gain matériel ES7210 dans l'API publique de VoiceKit v0.6.7.2.
-- Les secrets Wi-Fi et clés API sont configurés via `firmware/include/secrets.h` (la configuration sécurisée par USB est prévue pour une version ultérieure).
+- Les secrets Wi-Fi et clés API restent exclusivement dans `firmware/include/secrets.h`.
 - Aucun serveur Web embarqué sur l'ESP32.
 
 ---

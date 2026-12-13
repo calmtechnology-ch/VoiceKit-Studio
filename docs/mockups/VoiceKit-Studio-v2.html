@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VoiceKit Studio · Maquette interactive</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0,#258e92,transparent 70%),#08686f;color:white;font:16px "Segoe UI",system-ui,sans-serif;min-height:100vh;--lime:#e1ff67}
+main{width:min(1150px,90%);margin:auto;padding:35px 0}
+header,nav,.row,.brand,.wave{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;padding-bottom:26px;border-bottom:1px solid #ffffff36}
+.brand{font-size:25px;letter-spacing:-1px}.brand b{font-weight:700}.wave{height:42px;gap:4px;flex-wrap:nowrap}.wave i{background:var(--lime);width:4px;border-radius:9px}
+small,footer{font-size:14px;color:#d1eeee}nav{margin:32px 0 42px;gap:9px}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:1px solid #ffffff49;border-radius:30px;background:#ffffff0e;padding:11px 19px;font-weight:500;transition:background .18s}button:hover{background:#ffffff2b}
+[aria-pressed=true],.primary{background:var(--lime);color:#163b36;font-weight:650;border-color:transparent}.primary:hover,[aria-pressed=true]:hover{background:#efffa2}
+label,h2{font-size:12px;text-transform:uppercase;letter-spacing:2px;font-weight:650;color:#c2e8e8;margin:0}
+#phrase{font-size:clamp(30px,3.8vw,53px);font-weight:300;line-height:1.55;letter-spacing:-.035em;margin:12px 0 38px;text-wrap:pretty;overflow-wrap:anywhere}
+.field{font:inherit;font-weight:400;letter-spacing:inherit;color:var(--lime);border:0;border-radius:4px;border-bottom:1px dashed #e1ff67aa;padding:0 2px;line-height:1.24;background:transparent;max-width:100%;overflow-wrap:anywhere}
+.field:after{content:'';display:inline-block;width:.17em;height:.17em;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-.2em) rotate(45deg);margin:0 .1em 0 .24em}
+section{background:#ffffff12;border:1px solid #ffffff30;border-radius:24px;padding:28px 32px;display:flex;gap:25px;justify-content:space-between;align-items:center}
+article{flex:1;min-width:0}#summary{margin:13px 0 23px;font-size:19px;line-height:1.6;overflow-wrap:anywhere}
+#device{width:208px;aspect-ratio:4/3;background:#10292d;border:8px solid #142023;outline:2px solid #a0babc;border-radius:19px;box-shadow:0 9px 0 #56787b,0 18px 25px #00303966;display:grid;place-content:center;text-align:center;gap:7px;padding:8px}
+#device .wave{justify-content:center}#device small{font-size:12px}#screen{font-size:16px;overflow-wrap:anywhere}
+footer{margin-top:21px;line-height:1.6}dialog{position:fixed;margin:0;border:0;border-radius:18px;padding:12px;background:#f6fffc;color:#123f41;width:min(330px,94vw);box-shadow:0 12px 55px #002b3366}dialog::backdrop{background:#00262944}dialog button{display:block;width:100%;text-align:left;border-radius:10px;padding:11px 13px}dialog button:hover{background:#daeeeb}dialog h2{color:#366567;margin:9px 12px 13px}input{width:100%;padding:10px;border:1px solid #85a9a6;border-radius:9px;margin-bottom:12px;accent-color:#08797c}dialog .primary{text-align:center}
+:focus-visible{outline:3px solid #ffbc57;outline-offset:3px}
+@media(max-width:760px){main{padding:20px 0}section{flex-direction:column;padding:22px 18px 30px}nav{margin:20px 0 28px}button{padding:9px 12px;font-size:14px}#phrase{font-size:clamp(25px,6vw,36px);margin-bottom:24px}article{width:100%}.row{gap:8px}}
+
+main{padding:clamp(16px,3.6vh,36px) 0;width:min(1150px,92%)}
+header{padding-bottom:18px}nav{margin:24px 0 32px;gap:8px}nav button{padding:10px 16px}
+#phrase{font-size:clamp(28px,3.04vw,42px);margin:12px 0 30px;min-height:3.1em}
+section{padding:22px 28px 28px}
+#status{font-size:14px;color:#e2f8f6;display:flex;gap:10px;align-items:center}
+#status:before{content:'';background:#fed785;width:9px;height:9px;box-shadow:0 0 0 5px #fed78517;border-radius:50%}
+#status.on:before{background:var(--lime)}
+#read{padding:0;width:1.08em;height:1.08em;display:inline-grid;place-items:center;vertical-align:middle;color:var(--lime);margin-left:8px;font-size:inherit}
+svg{width:55%;height:55%}
+#summary{margin:12px 0 16px;font-size:17px}
+#info{margin-top:14px;display:block;min-height:20px}
+#device{width:190px;cursor:pointer;font-weight:400}
+#device:hover{background:#13373c}
+#device.live i{animation:talk .55s infinite alternate}
+#device.live i:nth-child(odd){animation-delay:-.37s}
+@keyframes talk{to{transform:scaleY(.25)}}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 4px}
+#undo{font-size:14px;background:transparent;border:0;text-decoration:underline;text-underline-offset:4px;padding:5px}
+button:disabled{opacity:.5;cursor:default}
+@media(max-height:720px) and (min-width:761px){nav{margin:16px 0 22px}#phrase{font-size:min(3vw,35px);margin:8px 0 20px}section{padding:16px 24px 22px}header{padding-bottom:12px}}
+@media(max-width:760px){nav{margin:18px 0 24px;gap:6px}nav button{padding:8px 11px}#phrase{font-size:clamp(24px,5vw,32px);margin-bottom:24px}section{padding:19px 16px 27px}#status{font-size:13px;margin-left:6px}}
+@media(prefers-reduced-motion:reduce){#device.live i{animation:none}}
+</style>
+<main>
+<header><div class="brand"><div class="wave"></div><span><b>VoiceKit</b> Studio</span></div><div id="status"></div></header>
+<nav aria-label="Réglages de l’assistant"></nav>
+<h2>Clique sur les mots en couleur</h2>
+<div id="phrase"></div>
+<section><article><h2>Test de l’assistant · Simulation</h2>
+<div id="summary" aria-live="polite"></div>
+<div class="row"><button class="primary" id="test">▶ &nbsp; Tester</button><button id="save">Enregistrer sur ce PC</button><button id="undo">Annuler les modifications</button></div>
+<small id="info" role="status"></small></article>
+<button id="device" aria-label="Tester ou arrêter la simulation"><small id="mode"></small><span class="wave"></span><strong id="screen" aria-live="polite">Prêt</strong></button></section>
+<footer><span>Maquette locale · Aucun accès au micro ni au CoreS3</span><span id="saved"></span></footer>
+</main>
+<dialog aria-labelledby="title"><h2 id="title"></h2><div id="options"></div></dialog>
+<script>
+const $=s=>document.querySelector(s),el=t=>document.createElement(t)
+document.querySelectorAll('.wave').forEach((w,j)=>(j?[7,14,25,12,31,40,20,11,30,18,9,16,7]:[12,25,38,20,29,12]).forEach(h=>{let i=el('i');i.style.height=h+'px';w.append(i)}))
+const fields={
+service:['Fournisseur','Gemini','OpenAI'],lang:['Langue','français','anglais','allemand','italien','espagnol'],
+voice:['Voix','Kore','Puck','Aoede','Charon'],start:['Déclenchement','je touche l’écran','je dis « Bonjour ESP »','je maintiens le bouton'],
+end:['Fin de la prise de parole','après un silence','au deuxième appui'],seconds:['Durée du silence','2 secondes','1 seconde','3 secondes','5 secondes'],
+tone:['Ton','amical','calme','professionnel','enthousiaste'],length:['Longueur des réponses','courtes','détaillées','très courtes'],
+role:['Rôle','mon professeur d’anglais','mon guide de voyage','mon assistant personnel','mon coach en électronique'],
+target:['Destination','sur l’écran','dans le moniteur série','sur les deux supports'],
+volume:['Volume','70 %'],message:['Texte à prononcer','Bonjour Philippe !'],command:['Phrase à reconnaître','Allume la lumière'],action:['Action','allumer la LED','éteindre la LED','afficher l’heure'],reply:['Confirmation','C’est fait !']}
+const voices={Gemini:fields.voice.slice(1),OpenAI:['Marin','Cedar','Coral','Alloy']}
+const defaults=()=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v[1]]))
+
+Object.assign(fields,{
+wake:['Mot de réveil','Bonjour ESP'],instruction:['Consigne','Donne un exemple concret à chaque explication'],
+sensitivity:['Sensibilité','moyenne','faible','élevée'],speed:['Débit','normal','lent','rapide'],
+network:['Réseau fictif','Maison','Atelier','Bureau'],usb:['État simulé','connecté','déconnecté'],
+api:['Clé fictive','disponible','absente'],history:['Historique','6 échanges','2 échanges','10 échanges','20 échanges'],
+delay:['Délai maximal','15 secondes','5 secondes','30 secondes'],logs:['Diagnostic','désactivé','activé'],
+enabled:['Commande','activée','désactivée'],role:['Rôle','mon assistant personnel','mon professeur d’anglais','mon guide de voyage','mon conseiller en électronique'],
+start:['Déclenchement','je touche l’écran','je prononce','je maintiens le bouton']
+})
+const modes=['Conversation','Personnalité','Écoute','Audio','Actions','Connexion','Avancé']
+let s=defaults(),m=0,timer,key='voicekit-maquette-v2',active=false
+try{let data=JSON.parse(localStorage.getItem(key));if(data)Object.assign(s,data)}catch{}
+let saved=JSON.stringify(s)
+function button(txt,fn){let b=el('button');b.textContent=txt;b.onclick=fn;return b}
+function info(t){$('#info').textContent=t}
+function stop(){
+clearTimeout(timer);active=false
+if(window.speechSynthesis)window.speechSynthesis.cancel()
+$('#device').classList.remove('live');$('#screen').textContent=s.usb==='connecté'?'Prêt':'Hors ligne';$('#test').textContent='▶  Tester'
+}
+function draw(note){
+stop()
+$('#status').textContent='CoreS3 '+s.usb+' · Simulation'
+$('#status').classList.toggle('on',s.usb==='connecté')
+$('#mode').textContent=s.service+' · '+s.voice
+let dirty=JSON.stringify(s)!==saved
+$('#saved').textContent=dirty?'Modifications non enregistrées':'Configuration locale'
+$('#undo').disabled=!dirty
+$('nav').replaceChildren(...modes.map((name,i)=>{let b=button(name,()=>{m=i;draw()});b.setAttribute('aria-pressed',i===m);return b}))
+let start='{start}'+(s.start==='je prononce'?' « {wake} »':'')
+let end=s.start.includes('maintiens')?'quand je relâche le bouton':s.start==='je prononce'?'après un silence de {seconds}':'{end}'+(s.end.startsWith('après')?' de {seconds}':'')
+let phrases=[
+'Je veux discuter avec {service} en {lang}. Mon assistant utilise la voix {voice} et me répond sur un ton {tone}.',
+'Je veux que VoiceKit soit {role}. Ses réponses sont {length} et son ton est {tone}. Ma consigne est « {instruction} ».',
+'Le micro s’ouvre quand '+start+' et se coupe '+end+'.',
+'La voix {voice} parle à un rythme {speed}. Le volume est réglé à {volume} et la sensibilité du micro est {sensitivity}.',
+'Quand je dis « {command} », le CoreS3 doit {action} et répondre « {reply} ». Cette commande est {enabled}.',
+'Le CoreS3 est {usb} en USB. Il utilise le Wi-Fi {network}. La clé de démonstration pour {service} est {api}.',
+'Je conserve les {history} précédents. Le délai de réponse maximal est de {delay} et le journal de diagnostic est {logs}.']
+let p=$('#phrase');p.replaceChildren()
+phrases[m].split(/[{}]/).forEach((x,i)=>{if(i%2===0)return p.append(x)
+let b=button(s[x],()=>edit(x,b));b.className='field';b.title=fields[x][0];p.append(b)
+if(x==='voice'){let r=button('',preview);r.id='read';r.title='Écouter un exemple avec la voix locale du navigateur';r.setAttribute('aria-label',r.title);r.innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 4q8 8 0 16"/></svg>';p.append(r)}
+})
+$('#summary').textContent=[
+'Teste une conversation en '+s.lang+' avec '+s.service+'.',
+'Rôle choisi · '+s.role+' · Réponses '+s.length,
+'Déclenchement · '+(s.start==='je prononce'?s.wake:s.start),
+'Volume '+s.volume+' · Débit '+s.speed+' · Sensibilité '+s.sensitivity,
+'Commande « '+s.command+' » · '+s.enabled,
+'USB '+s.usb+' · Wi-Fi '+s.network+' · Clé '+s.api,
+'Historique · '+s.history+' · Diagnostic '+s.logs][m]
+info(note||['Le haut-parleur utilise une voix du navigateur pour illustrer la langue choisie.','Le test illustre le rôle avec un exemple prédéfini.','La séquence simule le déclenchement et la fin de l’écoute.','Clique sur le haut-parleur pour essayer le volume et le débit.','Le test simule la commande sans action matérielle.','Les réseaux et les clés sont fictifs. Aucun identifiant requis.','Ces paramètres sont illustratifs.'][m])
+}
+const d=$('dialog')
+function edit(k,b){
+let [label,...list]=fields[k],o=$('#options');o.replaceChildren();$('#title').textContent=label
+function choose(value){s[k]=value;let msg='Modifications en cours · Enregistre les réglages pour les retrouver à la prochaine ouverture.'
+if(k==='service'&&!voices[value].includes(s.voice)){s.voice=voices[value][0];msg='Voix adaptée à '+value+' · '+s.voice+'. Tu peux la changer dans la phrase.'}
+d.close();draw(msg);[...document.querySelectorAll('.field')].find(a=>a.title===label)?.focus({preventScroll:true})}
+if(k==='voice')list=voices[s.service]
+if(['volume','instruction','wake','command','reply'].includes(k)){
+let f=el('form'),a=el('input');a.setAttribute('aria-label',label);a.required=true;a.maxLength=120;a.value=s[k]
+if(k==='volume'){a.type='range';a.value=parseInt(s[k]);a.oninput=()=>$('#title').textContent='Volume · '+a.value+' %';a.oninput()}
+let ok=button('Valider',null);ok.className='primary';f.append(a,ok);f.onsubmit=e=>{e.preventDefault();if(a.value.trim())choose(a.value.trim()+(k==='volume'?' %':''))};o.append(f)
+}else list.forEach(x=>{let a=button(x,()=>choose(x));a.setAttribute('aria-pressed',s[k]===x);o.append(a)})
+o.append(button('Annuler',()=>d.close()));d.showModal()
+let r=b.getBoundingClientRect();d.style.left=Math.max(5,Math.min(r.left,innerWidth-d.offsetWidth-8))+'px';d.style.top=Math.max(5,Math.min(r.bottom+7,innerHeight-d.offsetHeight-8))+'px'
+}
+d.onclick=e=>{if(e.target===d)d.close()}
+
+const samples={français:['fr','Bonjour, comment puis-je vous aider ?'],anglais:['en','Hello, how can I help you?'],allemand:['de','Hallo, wie kann ich Ihnen helfen?'],italien:['it','Buongiorno, come posso aiutarla?'],espagnol:['es','Hola, ¿cómo puedo ayudarte?']}
+function preview(){
+stop()
+let synth=window.speechSynthesis,[lang,text]=samples[s.lang]
+if(!synth)return info('Synthèse vocale indisponible dans ce navigateur.')
+let list=synth.getVoices().filter(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))
+if(!list.length)return info('Aucune voix locale détectée en '+s.lang+'. Réessaie ou choisis une autre langue.')
+let u=new SpeechSynthesisUtterance(text);u.voice=list[0];u.lang=u.voice.lang;u.volume=parseInt(s.volume)/100;u.rate={lent:.8,normal:1,rapide:1.3}[s.speed]
+info('Exemple audio avec '+u.voice.name+' · La voix '+s.voice+' nécessite le service réel.')
+u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))info('Lecture audio indisponible.')}
+synth.speak(u)
+}
+if(window.speechSynthesis)window.speechSynthesis.getVoices()
+function run(){
+if(active){stop();info('Test interrompu.');return}
+stop()
+if(s.usb==='déconnecté'||s.api==='absente'){info('Simulation bloquée. Dans Connexion, '+(s.usb==='déconnecté'?'connecte le CoreS3 virtuel.':'rends la clé fictive disponible.'));return}
+if(m===4&&s.enabled==='désactivée'){info('Active la commande pour la tester.');return}
+let trigger=s.start==='je prononce'?s.wake:s.start.includes('maintiens')?'Bouton maintenu':'Écran touché'
+let finish=s.start.includes('maintiens')?'Bouton relâché':s.start==='je touche l’écran'&&s.end==='au deuxième appui'?'Deuxième appui':'Silence de '+s.seconds
+let role=['Bonjour, que puis-je faire pour toi ?','Let’s practise together!','Quelle ville veux-tu visiter ?','Quel circuit veux-tu réaliser ?'][fields.role.indexOf(s.role)-1]
+let seq=[['À l’écoute',trigger,850],['Micro coupé',finish,750],['Réponse',samples[s.lang][1],2400]]
+if(m===1)seq=[['Rôle',s.role,900],['Exemple',role,2600]]
+if(m===2)seq=[['Déclenchement',trigger,850],['À l’écoute',finish,finish.startsWith('Silence')?parseInt(s.seconds)*1000:1100],['Micro coupé',finish,1500]]
+if(m===3)seq=[['Micro','Sensibilité '+s.sensitivity,900],['Volume '+s.volume,'Débit '+s.speed,1700]]
+if(m===4)seq=[['Commande',s.command,1000],['Action',s.action,1200],['Confirmation',s.reply,2000]]
+if(m===5)seq=[['USB','CoreS3 détecté',800],['Wi-Fi',s.network,800],['Clé disponible',s.service,1500]]
+if(m===6)seq=[['Historique',s.history,900],['Délai maximal',s.delay,900],['Diagnostic',s.logs,1300]]
+active=true;$('#test').textContent='■  Arrêter';$('#device').classList.add('live')
+let last=''
+function tick(){if(!seq.length){stop();info('Test terminé · '+last);return}
+let [title,detail,ms]=seq.shift();last=detail;$('#screen').textContent=title;info((s.logs==='activé'?'['+title+'] ':'')+detail);timer=setTimeout(tick,ms)}
+tick()
+}
+$('#device').onclick=$('#test').onclick=run
+$('#save').onclick=()=>{try{localStorage.setItem(key,JSON.stringify(s));saved=JSON.stringify(s);draw('Les sept rubriques sont enregistrées dans ce navigateur.')}catch{info('Le stockage local est indisponible.')}}
+$('#undo').onclick=()=>{s=JSON.parse(saved);draw('Modifications annulées dans les sept rubriques.')}
+draw()
+</script></html>
