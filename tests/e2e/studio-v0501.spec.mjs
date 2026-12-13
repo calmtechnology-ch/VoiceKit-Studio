@@ -402,8 +402,8 @@ test('TEST-F — Connexion progressive : jamais de flash Configuration et repris
 
   await page.click('#btn-home-connect');
 
-  // L'état transitoire "Lecture de votre CoreS3…" doit s'afficher
-  await expect(page.locator('#home-loading-status')).toHaveText('Lecture de votre CoreS3…');
+  // L'état transitoire de lecture doit s'afficher
+  await expect(page.locator('#home-loading-status')).toHaveText(/Lecture de votre (CoreS3|configuration)…/);
 
   // Puis transition directe vers le Studio
   await expect(page.locator('#view-studio')).toBeVisible();

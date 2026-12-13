@@ -281,7 +281,7 @@ test('v0.2.0 — Sécurité, absence de simulation et partage strict Simple/Expe
   assert.match(indexHtml, /id="view-setup"/);
   assert.match(indexHtml, /id="view-studio"/);
   assert.match(indexHtml, /id="view-device"/);
-  assert.match(indexHtml, /v0\.5\.1/);
+  assert.match(indexHtml, /v0\.5\.2/);
   assert.equal(
     indexHtml.includes('id="simple-profile-select"'),
     false,

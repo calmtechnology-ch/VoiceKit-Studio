@@ -2641,3 +2641,148 @@ body :focus-visible,
     justify-content: center;
   }
 }
+
+/* ============================================================================
+ * VoiceKit Studio v0.5.2 — Connexion intelligente (aide discrète & multi-CoreS3)
+ * ============================================================================ */
+
+.vk-home-permission-hint,
+.vk-home-disconnect-note {
+  margin: 14px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--vk-text-soft);
+}
+
+.vk-home-disconnect-note {
+  color: var(--vk-warn);
+}
+
+.vk-home-subtle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vk-device-picker-dialog {
+  width: min(440px, 92vw);
+  padding: 24px 26px;
+  margin: auto;
+  background: linear-gradient(160deg, #10242a 0%, #0b181d 100%);
+  color: #f3f8f9;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+}
+
+.vk-device-picker-dialog::backdrop {
+  background: rgba(4, 18, 22, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.vk-device-picker-dialog .vk-dialog-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  color: #f3f8f9;
+}
+
+.vk-device-picker-dialog .vk-btn-ghost {
+  color: #f3f8f9;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vk-device-picker-dialog .vk-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.vk-picker-hint {
+  margin: 10px 0 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vk-text-soft);
+}
+
+.vk-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.vk-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.045);
+  color: #f3f8f9;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.vk-picker-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.vk-picker-item.is-selected {
+  border-color: var(--vk-lime);
+  background: rgba(225, 255, 103, 0.12);
+}
+
+.vk-picker-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vk-picker-item-name {
+  font-size: 16px;
+  font-weight: 650;
+  color: #ffffff;
+}
+
+.vk-picker-item-sub {
+  font-size: 13.5px;
+  color: var(--vk-text-soft);
+}
+
+.vk-picker-radio-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+  position: relative;
+}
+
+.vk-picker-item.is-selected .vk-picker-radio-dot {
+  border-color: var(--vk-lime);
+}
+
+.vk-picker-item.is-selected .vk-picker-radio-dot::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--vk-lime);
+}
+
+.vk-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

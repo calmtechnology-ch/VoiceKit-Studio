@@ -141,3 +141,37 @@
 
 - **Tests automatisés** : 11 nouveaux tests couvrant la matrice de synchronisation (8 cas), la comparaison indépendante de l'ordre des clés, l'annulation de modification, la fusion 3-voies, le changement de CoreS3, la suspension après Annuler, le filtrage des secrets, le firmware générique sans secrets, le serveur `/api/firmware/catalog`, les 5 cas de la fenêtre Firmware et l'assistant 5 étapes (**43 / 43 PASS**).
 - **Tests matériels QUICK** : voir [docs/QUICK_TEST_V040.md](QUICK_TEST_V040.md) (`QUICK-01` à `QUICK-17`).
+
+---
+
+## Suite v0.5.2 — Connexion intelligente
+
+### Tests unitaires Node.js (`npm test` — 70 tests)
+- `tests/v052-auto-connect.test.mjs` :
+  - Persistance non sensible (`knownDevicesStore`) et filtrage des candidats USB.
+  - Démarrage sans port autorisé (aucun appel automatique à `requestPort()`).
+  - Reconnexion automatique au démarrage avec un CoreS3 autorisé.
+  - Branchement à chaud, débranchement et rebranchement automatique.
+  - Déconnexion volontaire (aucune reconnexion immédiate ; réactivation par clic ou débranchement physique).
+  - Plusieurs appareils : CAS B (1 compatible + 1 incompatible), CAS C (2 CoreS3 ambigus), CAS D (2e branché en session).
+  - Port occupé et suspension stricte pendant le flashage (`SerialPortCoordinator`).
+  - Stabilité sur 50 cycles connexion / déconnexion (zéro fuite d'écouteurs, zéro double connexion).
+
+### Tests navigateur Playwright/Chromium (`npm run test:e2e` — 25 tests)
+- `tests/e2e/mockSerialHarness.js` : harnais Web Serial isolé (tests uniquement) supportant `getPorts()`, `requestPort()`, `getInfo()`, événements `connect`/`disconnect`, multi-ports, ports occupés, annulations et réponses tardives.
+- `tests/e2e/studio-v052.spec.mjs` (`TEST-A` à `TEST-L`) :
+  - `TEST-A` : Première connexion (zéro `requestPort()` auto, aide discrète, annulation douce).
+  - `TEST-B` : Reconnexion automatique sans `requestPort()` et affichage direct de **Mon assistant**.
+  - `TEST-C` : Branchement à chaud.
+  - `TEST-D` : Débranchement et rebranchement automatique.
+  - `TEST-E` : Déconnexion volontaire sans reconnexion immédiate.
+  - `TEST-F` : Plusieurs appareils (sélecteur intégré **Choisissez votre CoreS3**).
+  - `TEST-G` : Port occupé (message clair, **Réessayer**, **Choisir un autre appareil**, aucune réinstallation firmware).
+  - `TEST-H` : Appareil incompatible (seul `hello` envoyé, aucune commande de configuration).
+  - `TEST-I` : Coordination avec la fenêtre d'installation / récupération.
+  - `TEST-J` : Stabilité sur 50 cycles connexion / déconnexion + conversation vocale intacte.
+  - `TEST-K` : Navigation existante **Mon assistant** ↔ **Mon CoreS3**.
+  - `TEST-L` : Changement d'appareil (aucune configuration du premier CoreS3 appliquée au second).
+
+### Test matériel utilisateur
+- Voir [docs/QUICK_TEST_V052.md](QUICK_TEST_V052.md) (`QUICK-01 — Connexion transparente`, statut `NON TESTÉ` tant que non exécuté sur CoreS3 physique).

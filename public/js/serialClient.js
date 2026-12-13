@@ -278,7 +278,7 @@ export function createSerialClient({
       deviceInfo = null;
       sendChain = Promise.resolve();
       closing = false;
-      setConnection('disconnected', message, { reason });
+      setConnection('disconnected', message, { reason, port: curPort });
     }
   }
 
@@ -460,9 +460,10 @@ export function createSerialClient({
     throw finalErr;
   }
 
-  async function openAndIdentifyPort(selectedPort) {
+  async function openAndIdentifyPort(selectedPort, { onPhase = null } = {}) {
     try {
       setConnection('connecting', 'Ouverture du port série…');
+      if (typeof onPhase === 'function') onPhase('opening');
       await selectedPort.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' });
 
       port = selectedPort;
@@ -472,19 +473,119 @@ export function createSerialClient({
 
       await delay(160);
       setConnection('connecting', 'Identification du CoreS3…');
+      if (typeof onPhase === 'function') onPhase('identifying');
       deviceInfo = await identifyWithRetry();
 
       setConnection('connected', `CoreS3 connecté (v${deviceInfo.version})`);
       return deviceInfo;
     } catch (err) {
-      const isBusy = err?.name === 'NetworkError' || /open/i.test(String(err?.message));
+      const isBusy =
+        err?.name === 'NetworkError' ||
+        err?.name === 'InvalidStateError' ||
+        /open|busy|already/i.test(String(err?.message));
       const msg = isBusy
-        ? 'Port série occupé (fermez les autres applications utilisant le CoreS3).'
+        ? 'Votre CoreS3 est peut-être utilisé par une autre application. Fermez cette application puis réessayez.'
         : err?.message || 'Échec de connexion USB.';
       const wrapped = new Error(msg);
       wrapped.code = isBusy ? 'PORT_BUSY' : err?.code || 'NO_RESPONSE';
       await cleanupTransport({ reason: 'error', message: msg });
       throw wrapped;
+    }
+  }
+
+  /**
+   * Sonde en lecture seule (commande `hello` uniquement) un port candidat déjà autorisé
+   * afin d'identifier un firmware VoiceKit-Studio sans modifier l'état de connexion principal
+   * ni envoyer aucune commande de configuration.
+   */
+  async function probePort(candidatePort, { timeoutMs = 1200 } = {}) {
+    if (!candidatePort || port) {
+      return { ok: false, code: 'BUSY' };
+    }
+
+    let probeReader = null;
+    let probeWriter = null;
+    let opened = false;
+
+    try {
+      await candidatePort.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' });
+      opened = true;
+      probeWriter = candidatePort.writable.getWriter();
+      probeReader = candidatePort.readable.getReader();
+
+      const probeId = nextRequestId++;
+      const frame = { v: PROTOCOL_VERSION, id: probeId, cmd: 'hello' };
+      const bytes = new TextEncoder().encode(`${JSON.stringify(frame)}\n`);
+
+      await delay(80);
+      await probeWriter.write(bytes);
+
+      const decoder = new TextDecoder();
+      let buf = '';
+      const deadline = Date.now() + Math.max(200, Number(timeoutMs) || 1200);
+
+      while (Date.now() < deadline) {
+        const remaining = Math.max(10, deadline - Date.now());
+        let timerId = null;
+        const readRes = await Promise.race([
+          probeReader.read(),
+          new Promise((resolve) => {
+            timerId = setTimeout(() => resolve({ timedOut: true }), remaining);
+          }),
+        ]);
+        if (timerId) clearTimeout(timerId);
+
+        if (readRes?.timedOut || readRes?.done) {
+          break;
+        }
+        if (!readRes?.value) continue;
+
+        buf += typeof readRes.value === 'string'
+          ? readRes.value
+          : decoder.decode(readRes.value, { stream: true });
+
+        let nl = buf.indexOf('\n');
+        while (nl >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line.startsWith('{')) {
+            try {
+              const msg = JSON.parse(line);
+              if (msg && msg.v === PROTOCOL_VERSION && msg.id === probeId) {
+                if (msg.ok && msg.data && msg.data.firmware === 'VoiceKit-Studio') {
+                  return { ok: true, deviceInfo: msg.data };
+                }
+                return {
+                  ok: false,
+                  code: msg?.data?.firmware ? 'INCOMPATIBLE_FIRMWARE' : 'NO_RESPONSE',
+                };
+              }
+            } catch {
+              // Ignorer les lignes non-JSON du boot ESP32
+            }
+          }
+          nl = buf.indexOf('\n');
+        }
+      }
+
+      return { ok: false, code: 'NO_RESPONSE' };
+    } catch (err) {
+      const isBusy =
+        err?.name === 'NetworkError' ||
+        err?.name === 'InvalidStateError' ||
+        /open|busy|already/i.test(String(err?.message));
+      return { ok: false, code: isBusy ? 'PORT_BUSY' : 'NO_RESPONSE' };
+    } finally {
+      if (probeReader) {
+        try { await probeReader.cancel(); } catch { /* ignore */ }
+        try { probeReader.releaseLock(); } catch { /* ignore */ }
+      }
+      if (probeWriter) {
+        try { probeWriter.releaseLock(); } catch { /* ignore */ }
+      }
+      if (opened) {
+        try { await candidatePort.close(); } catch { /* ignore */ }
+      }
     }
   }
 
@@ -517,14 +618,14 @@ export function createSerialClient({
     return openAndIdentifyPort(selectedPort);
   }
 
-  async function connectWithPort(existingPort) {
+  async function connectWithPort(existingPort, opts = {}) {
     if (!existingPort) {
       throw new Error('Aucun port USB fourni pour la reconnexion.');
     }
     if (port) {
       await cleanupTransport({ reason: 'reconnect', message: 'Reconnexion…' });
     }
-    return openAndIdentifyPort(existingPort);
+    return openAndIdentifyPort(existingPort, opts);
   }
 
   async function disconnect() {
@@ -541,6 +642,7 @@ export function createSerialClient({
     isSupported,
     connect,
     connectWithPort,
+    probePort,
     disconnect,
     releaseForFlasher,
     getActivePort: () => port,

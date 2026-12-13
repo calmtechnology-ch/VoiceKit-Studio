@@ -85,3 +85,25 @@ VoiceKit-Studio est composé de deux sous-systèmes indépendants communiquant e
 - **Sauvegarde automatique (`public/js/configSyncController.js`)** : enchaîne `apply_config` (RAM) puis `save_config` (NVS) après une temporisation de 2 s, uniquement si les valeurs ont changé, avec protection contre les appels concurrents, les réponses tardives et les conversations actives.
 - **Messages utilisateur (`public/js/errors/userMessages.js`)** : traduction des erreurs série, Wi-Fi, IA (auth / quota / réseau / indisponibilité) et voix en messages compréhensibles, réparables et sans fuite de secrets.
 - **Firmware inchangé** : la v0.5.0 s'appuie intégralement sur le firmware `v0.4.0`, le protocole NDJSON v1 et `VoiceKit v0.6.7.2` sans nécessiter de reflashage.
+
+---
+
+## Évolutions v0.5.1 — Interface unifiée
+
+- **En-tête à navigation horizontale intégrée (`public/index.html`, `public/js/app.js`, `public/js/views/viewRouter.js`)** : deux vues connectées **Mon assistant** (`studioView.js`, disposition 2 colonnes 60 % / 40 %) et **Mon CoreS3** (`deviceView.js`, remplaçant la fenêtre modale Paramètres avancés par 3 groupes principaux et 3 accordéons techniques fermés par défaut).
+
+---
+
+## Évolutions v0.5.2 — Connexion intelligente
+
+- **Gestionnaire centralisé (`public/js/serial/autoConnectManager.js`)** :
+  - Machine à états explicite : `IDLE`, `SEARCHING`, `WAITING_FOR_PERMISSION`, `CONNECTING`, `IDENTIFYING`, `LOADING_CONFIGURATION`, `CONNECTED`, `MANUALLY_DISCONNECTED`, `PORT_BUSY`, `FLASHING`, `ERROR`.
+  - Exploite `navigator.serial.getPorts()` au démarrage (jamais `requestPort()` sans clic utilisateur) ainsi que les événements `connect` et `disconnect` pour le branchement à chaud et la reconnexion automatique.
+  - Protections par jeton de génération (`attemptGeneration`), verrou anti-concurrence (`connectInFlight`), enregistrement unique des écouteurs USB, distinction explicite des motifs de déconnexion (`manual`, `unplugged`, `transport_error`, `device_reboot`, `flasher`) et suspension stricte via `SerialPortCoordinator` pendant le flashage.
+- **Sonde d'identification en lecture seule (`serialClient.probePort`)** :
+  - Réutilise le protocole NDJSON v1 existant (`hello` uniquement) pour distinguer plusieurs ports autorisés sans jamais envoyer de commande de configuration avant identification du firmware `VoiceKit-Studio`.
+- **Persistance non sensible (`public/js/serial/knownDevicesStore.js`)** :
+  - Stocke uniquement `deviceId`, `usbVendorId`, `usbProductId`, `assistantName`, `provider`, `firmwareVersion`, `board` et `lastConnectedAt` dans `localStorage`. Zéro clé API, mot de passe Wi-Fi ou conversation.
+- **Sélecteur intégré multi-CoreS3 (`public/js/serial/devicePickerDialog.js`)** :
+  - Présenté uniquement lorsque plusieurs CoreS3 compatibles sont simultanément détectés (aucun choix silencieux ambigu). N'affiche que des informations réellement connues ou des libellés neutres.
+- **Firmware, protocole USB, audio, sauvegarde automatique et sécurité inchangés** : aucun reflashage ni réinitialisation du CoreS3 requis.

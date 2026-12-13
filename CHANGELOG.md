@@ -1,5 +1,34 @@
 # Changelog — VoiceKit-Studio
 
+## [0.5.2] - 2026-12-13
+
+### Ajouté et amélioré (Connexion intelligente)
+- **Gestionnaire centralisé de connexion automatique (`public/js/serial/autoConnectManager.js`)** :
+  - Machine à états explicite (`IDLE`, `SEARCHING`, `WAITING_FOR_PERMISSION`, `CONNECTING`, `IDENTIFYING`, `LOADING_CONFIGURATION`, `CONNECTED`, `MANUALLY_DISCONNECTED`, `PORT_BUSY`, `FLASHING`, `ERROR`).
+  - Reconnexion automatique au démarrage via `navigator.serial.getPorts()` dès qu'un CoreS3 déjà autorisé et compatible est détecté sans ambiguïté — aucun appel automatique à `requestPort()`.
+  - Détection du branchement et du débranchement USB à chaud via `navigator.serial.addEventListener('connect' / 'disconnect')`.
+  - Respect strict de la déconnexion volontaire (**Mon CoreS3 → Déconnecter**) : aucune reconnexion immédiate avant un clic explicite, un véritable débranchement/rebranchement ou un rechargement de page.
+  - Distinction explicite des motifs de déconnexion (`manual`, `unplugged`, `transport_error`, `device_reboot`, `flasher`).
+  - Prévention des connexions simultanées et des résultats tardifs par jeton de génération (`attemptGeneration`).
+  - Suspension complète pendant le flashage via `SerialPortCoordinator` et reconnexion unique coordonnée après installation (`reconnectAfterFlash`).
+- **Identification fiable et sonde en lecture seule (`public/js/serialClient.js`, `public/js/serial/knownDevicesStore.js`)** :
+  - Ajout de `probePort()` (commande `hello` uniquement) réutilisant le protocole NDJSON v1 existant sans jamais envoyer de commande de configuration avant identification du firmware `VoiceKit-Studio`.
+  - Mémorisation locale strictement non sensible (`deviceId`, `usbVendorId`, `usbProductId`, nom d'affichage connu, fournisseur, version, date) — zéro clé API, mot de passe Wi-Fi ou conversation.
+- **Gestion de plusieurs CoreS3 (`public/js/serial/devicePickerDialog.js`)** :
+  - Fenêtre élégante intégrée **Choisissez votre CoreS3** lorsque plusieurs appareils compatibles sont présents (aucun choix silencieux ambigu, affichage uniquement des noms et fournisseurs réellement connus ou libellés neutres).
+  - Conservation de la session active si un second CoreS3 est branché pendant une connexion en cours.
+- **Évolution discrète de l'accueil et gestion des ports occupés (`public/js/views/homeView.js`, `public/js/errors/userMessages.js`)** :
+  - Design v0.5.1 intégralement préservé ; textes et animations adaptés aux 5 états réels (En attente, Recherche, Connexion, Lecture, Prêt).
+  - Aide discrète lors de la première autorisation navigateur et retour silencieux à l'accueil en cas d'annulation.
+  - Message clair en cas de port occupé avec **Réessayer** et **Choisir un autre appareil**, sans jamais proposer de réinstallation firmware ni boucler de manière agressive.
+- **Tests automatisés et documentation** :
+  - **70 / 70 tests unitaires PASS** (`npm test`), incluant `tests/v052-auto-connect.test.mjs` (dont un test de stabilité sur 50 cycles).
+  - **25 / 25 tests navigateur Playwright/Chromium PASS** (`npm run test:e2e`), incluant `tests/e2e/studio-v052.spec.mjs` (`TEST-A` à `TEST-L`) et les captures des états de connexion (`v052-01` à `v052-07`).
+  - Ajout de `docs/QUICK_TEST_V052.md` (`QUICK-01`) et `docs/V052_IMPLEMENTATION_REPORT.md` ; mise à jour de `README.md`, `docs/FIRST_SETUP.md`, `docs/ARCHITECTURE.md` et `docs/TEST_PLAN.md`.
+
+### Notes techniques
+- Firmware CoreS3 (`v0.4.0`), protocole USB NDJSON v1, bibliothèque `VoiceKit v0.6.7.2`, audio, sauvegarde automatique et sécurité **non modifiés** : **aucun reflashage ni réinitialisation du CoreS3 requis**.
+
 ## [0.5.1] - 2026-12-13
 
 ### Unifié et amélioré (Interface unifiée)

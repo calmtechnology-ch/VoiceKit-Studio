@@ -11,6 +11,7 @@
  */
 
 import { getFriendlyConnectionError } from '../errors/userMessages.js';
+import { AUTO_CONNECT_STATES, DISCONNECT_REASONS } from '../serial/autoConnectManager.js';
 import { DETECTION_CASES } from './viewRouter.js';
 
 function el(tag, className, text) {
@@ -20,7 +21,7 @@ function el(tag, className, text) {
   return node;
 }
 
-function buildCoreS3Illustration({ loading = false } = {}) {
+function buildCoreS3Illustration({ loading = false, labelText = '' } = {}) {
   const frame = el('div', loading ? 'vk-home-device is-loading' : 'vk-home-device');
   frame.setAttribute('aria-hidden', 'true');
 
@@ -34,7 +35,7 @@ function buildCoreS3Illustration({ loading = false } = {}) {
     bar.style.height = `${h}px`;
     wave.appendChild(bar);
   }
-  const label = el('span', 'vk-home-device-label', loading ? 'Lecture…' : 'M5Stack CoreS3');
+  const label = el('span', 'vk-home-device-label', labelText || (loading ? 'Connexion…' : 'M5Stack CoreS3'));
   screen.append(wave, label);
 
   frame.append(sensorBar, screen);
@@ -46,42 +47,73 @@ export function createHomeView({ container, actions }) {
     if (!container) return;
     container.replaceChildren();
 
-    const connecting = state.connectionState === 'connecting';
-    const isReadingDevice = route?.detectionCase === DETECTION_CASES.LOADING;
-    const isFlashing = Boolean(state.flashingActive);
+    const autoState = state.autoConnectState?.state || AUTO_CONNECT_STATES.IDLE;
+    const autoText = state.autoConnectState?.statusText || '';
+    const lastDisconnectReason = state.autoConnectState?.lastDisconnectReason || null;
+
+    const isSearching = autoState === AUTO_CONNECT_STATES.SEARCHING;
+    const isWaitingPermission = autoState === AUTO_CONNECT_STATES.WAITING_FOR_PERMISSION;
+    const isConnecting =
+      autoState === AUTO_CONNECT_STATES.CONNECTING ||
+      autoState === AUTO_CONNECT_STATES.IDENTIFYING ||
+      (state.connectionState === 'connecting' && !isWaitingPermission);
+    const isReadingDevice =
+      route?.detectionCase === DETECTION_CASES.LOADING ||
+      autoState === AUTO_CONNECT_STATES.LOADING_CONFIGURATION;
+    const isFlashing = Boolean(state.flashingActive) || autoState === AUTO_CONNECT_STATES.FLASHING;
     const detectionCase = route?.detectionCase || DETECTION_CASES.DISCONNECTED;
     const issue = route?.issue || null;
 
     const card = el('section', 'vk-home-hero');
     card.setAttribute('aria-label', 'Bienvenue dans VoiceKit Studio');
 
-    const visual = buildCoreS3Illustration({ loading: connecting || isReadingDevice });
-    const content = el('div', 'vk-home-copy');
+    // États transitoires progressifs : Recherche -> Connexion -> Lecture
+    if (!isFlashing && (isReadingDevice || isSearching || isConnecting)) {
+      let statusLabel = 'Lecture de votre configuration…';
+      let deviceLabel = 'Lecture…';
+      let hintText = 'Récupération des réglages de votre assistant.';
 
-    if (isReadingDevice) {
+      if (isSearching) {
+        statusLabel = autoText || 'Recherche de votre CoreS3…';
+        deviceLabel = 'Recherche…';
+        hintText = 'Connexion automatique à votre appareil autorisé.';
+      } else if (isConnecting && !isReadingDevice) {
+        statusLabel = 'Connexion à votre CoreS3…';
+        deviceLabel = 'Connexion…';
+        hintText = 'Vérification de votre appareil en cours.';
+      }
+
+      const visual = buildCoreS3Illustration({ loading: true, labelText: deviceLabel });
+      const content = el('div', 'vk-home-copy');
       const title = el('h1', 'vk-home-title', 'VoiceKit Studio');
-      const status = el('p', 'vk-home-loading-status', 'Lecture de votre CoreS3…');
+      const status = el('p', 'vk-home-loading-status', statusLabel);
       status.id = 'home-loading-status';
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
-      const hint = el(
-        'p',
-        'vk-home-desc',
-        'Vérification de votre appareil et récupération de vos réglages.'
-      );
+      const hint = el('p', 'vk-home-desc', hintText);
       content.append(title, status, hint);
+
+      if (isSearching && typeof actions.connectManualPicker === 'function') {
+        const manualRow = el('div', 'vk-home-subtle');
+        const manualLink = el('button', 'vk-link-subtle', 'Choisir un appareil manuellement');
+        manualLink.type = 'button';
+        manualLink.id = 'btn-home-manual-fallback';
+        manualLink.addEventListener('click', () => actions.connectManualPicker());
+        manualRow.appendChild(manualLink);
+        content.appendChild(manualRow);
+      }
+
       card.append(visual, content);
       container.appendChild(card);
       return;
     }
 
+    const visual = buildCoreS3Illustration({ loading: isWaitingPermission });
+    const content = el('div', 'vk-home-copy');
+
     const title = el('h1', 'vk-home-title', 'VoiceKit Studio');
     const subtitle = el('p', 'vk-home-subtitle', 'Créez votre assistant vocal.');
-    const desc = el(
-      'p',
-      'vk-home-desc',
-      'Branchez votre CoreS3 pour commencer.'
-    );
+    const desc = el('p', 'vk-home-desc', 'Branchez votre CoreS3 pour commencer.');
 
     content.append(title, subtitle, desc);
 
@@ -90,18 +122,38 @@ export function createHomeView({ container, actions }) {
     const connectBtn = el(
       'button',
       'vk-btn-primary vk-btn-lg',
-      connecting
-        ? 'Connexion en cours…'
+      isWaitingPermission
+        ? 'Sélection dans le navigateur…'
         : isFlashing
         ? 'Installation en cours…'
         : 'Connecter mon CoreS3'
     );
     connectBtn.type = 'button';
     connectBtn.id = 'btn-home-connect';
-    connectBtn.disabled = connecting || isFlashing || !state.webSerialSupported;
+    connectBtn.disabled = isWaitingPermission || isFlashing || !state.webSerialSupported;
     connectBtn.addEventListener('click', () => actions.connect());
     actionsRow.appendChild(connectBtn);
     content.appendChild(actionsRow);
+
+    // Aide discrète pour la première autorisation navigateur
+    if (isWaitingPermission) {
+      const permHint = el(
+        'p',
+        'vk-home-permission-hint',
+        'Sélectionnez votre CoreS3 dans la fenêtre du navigateur. Cette autorisation n’est généralement nécessaire qu’une seule fois.'
+      );
+      permHint.id = 'home-permission-hint';
+      permHint.setAttribute('role', 'status');
+      content.appendChild(permHint);
+    } else if (
+      lastDisconnectReason === DISCONNECT_REASONS.UNPLUGGED &&
+      (!issue || !issue.code || issue.code === 'USER_CANCELLED')
+    ) {
+      const discNote = el('p', 'vk-home-disconnect-note', 'Votre CoreS3 a été déconnecté.');
+      discNote.id = 'home-disconnect-note';
+      discNote.setAttribute('role', 'status');
+      content.appendChild(discNote);
+    }
 
     // Alerte contextuelle si navigateur non supporté ou erreur de détection (CAS A / CAS B / Port occupé / Lecture)
     if (!state.webSerialSupported) {
@@ -144,6 +196,11 @@ export function createHomeView({ container, actions }) {
         secondary.addEventListener('click', () => {
           if (friendly.secondaryType === 'open_install') {
             actions.openFirmwareInstaller();
+          } else if (
+            friendly.secondaryType === 'choose_another_device' &&
+            typeof actions.connectManualPicker === 'function'
+          ) {
+            actions.connectManualPicker();
           }
         });
         alertActions.appendChild(secondary);
@@ -154,13 +211,29 @@ export function createHomeView({ container, actions }) {
       content.appendChild(alert);
     }
 
-    // Accès secondaire discret à l'installation / récupération du firmware
+    // Accès secondaires discrets : installation / récupération + choix manuel si pertinent
     const recoveryRow = el('div', 'vk-home-subtle');
     const recoveryLink = el('button', 'vk-link-subtle', 'Installer ou récupérer VoiceKit');
     recoveryLink.type = 'button';
     recoveryLink.id = 'btn-home-recovery';
     recoveryLink.addEventListener('click', () => actions.openFirmwareInstaller());
     recoveryRow.appendChild(recoveryLink);
+
+    if (
+      state.webSerialSupported &&
+      !isFlashing &&
+      autoState === AUTO_CONNECT_STATES.MANUALLY_DISCONNECTED &&
+      typeof actions.connectManualPicker === 'function'
+    ) {
+      const sep = el('span', 'vk-inline-sep', '·');
+      sep.setAttribute('aria-hidden', 'true');
+      const otherLink = el('button', 'vk-link-subtle', 'Choisir un autre appareil');
+      otherLink.type = 'button';
+      otherLink.id = 'btn-home-choose-other';
+      otherLink.addEventListener('click', () => actions.connectManualPicker());
+      recoveryRow.append(sep, otherLink);
+    }
+
     content.appendChild(recoveryRow);
 
     card.append(visual, content);

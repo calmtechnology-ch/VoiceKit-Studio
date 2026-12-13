@@ -26,6 +26,12 @@ import { compareVersions } from './firmware/firmwareCatalog.js';
 import { createFirmwareReleaseManager } from './firmware/firmwareReleaseManager.js';
 import { createSerialPortCoordinator } from './firmware/serialPortCoordinator.js';
 import { createProfilesManager } from './profiles.js';
+import {
+  AUTO_CONNECT_STATES,
+  DISCONNECT_REASONS,
+  createAutoConnectManager,
+} from './serial/autoConnectManager.js';
+import { createDevicePickerDialog } from './serial/devicePickerDialog.js';
 import { createSerialClient } from './serialClient.js';
 import { createFieldEditor } from './simple/fieldEditor.js';
 import { ensureWaveBars } from './simple/livePanel.js';
@@ -60,6 +66,14 @@ const state = {
   webSerialSupported: true,
   connectionState: 'disconnected',
   connectionError: null,
+  autoConnectState: {
+    state: AUTO_CONNECT_STATES.IDLE,
+    error: null,
+    statusText: '',
+    lastDisconnectReason: null,
+    manualDisconnectActive: false,
+    connectInFlight: false,
+  },
   deviceLoadState: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
   deviceLoadError: '',
   connectedView: APP_VIEWS.STUDIO, // Vue choisie par l'utilisateur connecté ('studio' | 'cores3')
@@ -115,6 +129,8 @@ let deviceView = null;
 let fieldEditor = null;
 let firmwareDialogController = null;
 let conflictDialog = null;
+let devicePickerDialog = null;
+let autoConnect = null;
 const releaseChecker = createFirmwareReleaseManager();
 
 let pendingWifiScanResolve = null;
@@ -305,12 +321,15 @@ function renderLiveOnly() {
 const portCoordinator = createSerialPortCoordinator({
   onOwnerChange: (owner) => {
     state.flashingActive = owner === 'flashing';
+    if (autoConnect) {
+      autoConnect.handleFlasherStateChange(owner === 'flashing');
+    }
     renderAll();
   },
 });
 
 const serial = createSerialClient({
-  onConnectionChange: ({ connectionState, statusMessage, deviceInfo }) => {
+  onConnectionChange: ({ connectionState, statusMessage, deviceInfo, reason, port }) => {
     state.connectionState = connectionState;
     state.deviceInfo = deviceInfo;
     if (connectionState === 'connected') {
@@ -323,6 +342,9 @@ const serial = createSerialClient({
       }
     } else if (connectionState === 'disconnected') {
       portCoordinator.markStudioDisconnected();
+      const mappedReason = autoConnect
+        ? autoConnect.handleSerialDisconnected({ reason, port })
+        : reason;
       const hadUnsaved =
         state.syncState?.autoSavePhase === 'modifying' || state.syncState?.autoSavePhase === 'saving';
       state.deviceLoadState = 'idle';
@@ -363,6 +385,8 @@ const serial = createSerialClient({
           'Votre CoreS3 a été déconnecté avant la fin de l’enregistrement. Vos modifications sont conservées pour la reconnexion.',
           7000
         );
+      } else if (mappedReason === DISCONNECT_REASONS.UNPLUGGED) {
+        showToast('info', 'Votre CoreS3 a été déconnecté.', 4000);
       }
     }
     state.diagnosticsManager.addLog(
@@ -536,6 +560,12 @@ const configSync = createConfigSyncController({
     state.lastSyncedConfig = cloneConfig(savedCfg);
     state.userModifiedFields.clear();
     state.syncUncertain = false;
+    if (autoConnect && state.deviceInfo) {
+      autoConnect.recordDeviceMetadata({
+        deviceInfo: state.deviceInfo,
+        activeConfig: savedCfg,
+      });
+    }
     renderLiveOnly();
   },
   onDeviceStatus: (ds) => {
@@ -756,6 +786,10 @@ async function handleConnect() {
     return;
   }
   state.connectionError = null;
+  if (autoConnect) {
+    await autoConnect.connectManual({ forcePicker: false });
+    return;
+  }
   renderAll();
   try {
     await serial.connect();
@@ -769,9 +803,26 @@ async function handleConnect() {
   }
 }
 
+async function handleConnectManualPicker() {
+  if (!portCoordinator.canUseStudio()) {
+    showToast('warning', 'Le CoreS3 est en cours de préparation.', 4000);
+    return;
+  }
+  state.connectionError = null;
+  if (autoConnect) {
+    await autoConnect.connectManual({ forcePicker: true });
+  } else {
+    await handleConnect();
+  }
+}
+
 async function handleDisconnect() {
   configSync.cancelPending();
-  await serial.disconnect();
+  if (autoConnect) {
+    await autoConnect.disconnectManual();
+  } else {
+    await serial.disconnect();
+  }
 }
 
 async function runWifiScan() {
@@ -1134,6 +1185,9 @@ async function openFirmwareDialogLazy() {
           );
         },
         onReconnectAfterFlash: async (port) => {
+          if (autoConnect) {
+            return autoConnect.reconnectAfterFlash(port);
+          }
           const info = port ? await serial.connectWithPort(port) : await serial.connect();
           await syncFromDevice();
           return info;
@@ -1195,10 +1249,71 @@ async function init() {
   fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
   conflictDialog = createConfigConflictDialog(document.getElementById('sync-conflict-dialog'));
 
+  devicePickerDialog = createDevicePickerDialog({
+    dialogEl: document.getElementById('device-picker-dialog'),
+    onSelectPort: (port) => {
+      autoConnect?.selectCandidatePort(port);
+    },
+    onChooseAnother: () => {
+      handleConnectManualPicker();
+    },
+  });
+
+  autoConnect = createAutoConnectManager({
+    serialClient: serial,
+    portCoordinator,
+    onLoadConfiguration: async () => {
+      await syncFromDevice({ isInitialLoad: true });
+      if (state.deviceLoadState === 'error') {
+        return {
+          ok: false,
+          message: state.deviceLoadError,
+          error: { code: 'DEVICE_READ_ERROR', message: state.deviceLoadError },
+        };
+      }
+      return {
+        ok: state.deviceLoadState === 'ready',
+        activeConfig: state.appliedConfig || state.draftConfig,
+      };
+    },
+    onStateChange: (snapshot) => {
+      state.autoConnectState = snapshot;
+      if (snapshot.state === AUTO_CONNECT_STATES.PORT_BUSY || snapshot.state === AUTO_CONNECT_STATES.ERROR) {
+        if (snapshot.error && snapshot.error.code !== 'DEVICE_READ_ERROR') {
+          state.connectionError = {
+            ...classifyConnectionError(snapshot.error),
+            message: snapshot.error.message || '',
+          };
+        }
+      } else if (
+        snapshot.state === AUTO_CONNECT_STATES.CONNECTED ||
+        snapshot.state === AUTO_CONNECT_STATES.SEARCHING ||
+        snapshot.state === AUTO_CONNECT_STATES.CONNECTING ||
+        snapshot.state === AUTO_CONNECT_STATES.IDENTIFYING ||
+        snapshot.state === AUTO_CONNECT_STATES.LOADING_CONFIGURATION ||
+        snapshot.state === AUTO_CONNECT_STATES.WAITING_FOR_PERMISSION ||
+        snapshot.state === AUTO_CONNECT_STATES.IDLE ||
+        snapshot.state === AUTO_CONNECT_STATES.MANUALLY_DISCONNECTED
+      ) {
+        state.connectionError = null;
+      }
+      renderAll();
+    },
+    onMultipleDevices: (candidates) => {
+      devicePickerDialog?.open(candidates);
+    },
+    onClearMultipleDevices: () => {
+      devicePickerDialog?.close();
+    },
+    onNotice: (tone, msg, dur) => showToast(tone, msg, dur),
+    onLog: (level, source, msg) => state.diagnosticsManager.addLog(level, source, msg),
+  });
+
   homeView = createHomeView({
     container: document.getElementById('view-home'),
     actions: {
       connect: handleConnect,
+      connectManualPicker: handleConnectManualPicker,
       retryRead: () => syncFromDevice({ isInitialLoad: true }),
       openFirmwareInstaller: openFirmwareDialogLazy,
     },
@@ -1226,6 +1341,7 @@ async function init() {
       retrySync: () => configSync.retry(),
       restartDevice: async () => {
         try {
+          autoConnect?.notifyDeviceRebootRequested();
           await serial.restartDevice();
           state.promptRequiresReboot = false;
           showToast('info', 'Votre CoreS3 redémarre…', 4000);
@@ -1331,6 +1447,7 @@ async function init() {
       openFirmwareInstaller: openFirmwareDialogLazy,
       restartDevice: async () => {
         try {
+          autoConnect?.notifyDeviceRebootRequested();
           await serial.restartDevice();
           showToast('info', 'Votre CoreS3 redémarre…', 4000);
         } catch (err) {
@@ -1375,6 +1492,7 @@ async function init() {
   bindGlobalEvents();
   await state.profilesManager.loadBuiltInProfiles();
   renderAll();
+  await autoConnect.start();
 }
 
 init();

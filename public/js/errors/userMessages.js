@@ -9,10 +9,12 @@ export function getFriendlyConnectionError(code, fallback = '') {
   switch (code) {
     case 'PORT_BUSY':
       return {
-        title: 'Votre CoreS3 est déjà utilisé.',
-        message: 'Fermez les autres applications qui utilisent le port USB puis réessayez.',
+        title: 'Votre CoreS3 est peut-être utilisé par une autre application.',
+        message: 'Fermez cette application puis réessayez.',
         actionLabel: 'Réessayer',
         actionType: 'retry_connect',
+        secondaryLabel: 'Choisir un autre appareil',
+        secondaryType: 'choose_another_device',
       };
     case 'INCOMPATIBLE_FIRMWARE':
       return {
