@@ -1,13 +1,9 @@
 #include <Arduino.h>
 #include <M5Unified.h>
-#include "AppConfig.h"
-#include "ConfigManager.h"
-#include "Diagnostics.h"
-#include "DisplayUI.h"
-#include "SerialProtocol.h"
-#include "Version.h"
-#include "VoiceController.h"
 
+// Inclure secrets.h et résoudre les alias GEMINI_KEY / OPENAI_KEY AVANT
+// VoiceController.h (qui inclut VoiceKit/VoiceHubConfig.h, lequel définit
+// GEMINI_API_KEY à "" si non encore défini).
 #if __has_include("secrets.h")
 #include "secrets.h"
 #else
@@ -37,6 +33,14 @@
 #define OPENAI_API_KEY ""
 #endif
 #endif
+
+#include "AppConfig.h"
+#include "ConfigManager.h"
+#include "Diagnostics.h"
+#include "DisplayUI.h"
+#include "SerialProtocol.h"
+#include "Version.h"
+#include "VoiceController.h"
 
 namespace {
 
