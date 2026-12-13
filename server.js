@@ -8,6 +8,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PROFILES_DIR = path.join(__dirname, 'profiles');
+const OFFICIAL_FW_DIR = path.join(__dirname, 'firmware-packages', 'official');
+const ESPTOOL_BUNDLE = path.join(__dirname, 'node_modules', 'esptool-js', 'bundle.js');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -18,6 +20,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.bin': 'application/octet-stream',
 };
 
 function sendJson(res, statusCode, payload) {
@@ -57,6 +60,21 @@ function serveFile(res, baseDir, relativePath) {
   });
 }
 
+function serveExactFile(res, absolutePath, contentType) {
+  fs.readFile(absolutePath, (err, content) => {
+    if (err) {
+      res.writeHead(err.code === 'ENOENT' ? 404 : 500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(err.code === 'ENOENT' ? 'Fichier introuvable' : 'Erreur interne du serveur');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': 'no-cache',
+    });
+    res.end(content);
+  });
+}
+
 function createServer() {
   return http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
@@ -80,6 +98,39 @@ function createServer() {
         }
         sendJson(res, 200, { profiles });
       });
+      return;
+    }
+
+    // Ressource locale esptool-js (aucun CDN)
+    if (urlPath === '/vendor/esptool-js/bundle.js') {
+      serveExactFile(res, ESPTOOL_BUNDLE, 'application/javascript; charset=utf-8');
+      return;
+    }
+
+    // Catalogue des paquets officiels de distribution (uniquement s'ils existent réellement sans secrets)
+    if (urlPath === '/api/firmware/official') {
+      const manifestPath = path.join(OFFICIAL_FW_DIR, 'manifest.json');
+      if (!fs.existsSync(manifestPath)) {
+        sendJson(res, 200, { available: false, manifest: null });
+        return;
+      }
+      try {
+        const raw = fs.readFileSync(manifestPath, 'utf8');
+        const manifest = JSON.parse(raw);
+        if (manifest.containsSecrets || manifest.category === 'personal') {
+          sendJson(res, 200, { available: false, manifest: null });
+          return;
+        }
+        sendJson(res, 200, { available: true, manifest });
+      } catch {
+        sendJson(res, 200, { available: false, manifest: null });
+      }
+      return;
+    }
+
+    if (urlPath.startsWith('/firmware/official/')) {
+      const rel = urlPath.slice('/firmware/official/'.length);
+      serveFile(res, OFFICIAL_FW_DIR, rel);
       return;
     }
 

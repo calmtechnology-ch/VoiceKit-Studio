@@ -18,33 +18,33 @@ import {
 
 const PROFILE_PRESENTATION = Object.freeze({
   Oscar: {
-    sentenceLabel: 'mon assistant personnel Oscar',
-    menuLabel: 'Mon assistant personnel Oscar',
+    sentenceLabel: 'Oscar, mon assistant personnel',
+    menuLabel: 'Oscar',
     description: 'Assistant personnel francophone bienveillant au quotidien.',
   },
   'English Teacher': {
     sentenceLabel: 'un professeur d’anglais',
-    menuLabel: 'Un professeur d’anglais',
+    menuLabel: 'Professeur d’anglais',
     description: 'Aide à apprendre et pratiquer l’anglais à ton rythme.',
   },
   Traducteur: {
     sentenceLabel: 'un traducteur',
-    menuLabel: 'Un traducteur',
+    menuLabel: 'Traducteur',
     description: 'Traduit les conversations entre le français et l’anglais.',
   },
   'Assistant scientifique': {
     sentenceLabel: 'un assistant scientifique',
-    menuLabel: 'Un assistant scientifique',
+    menuLabel: 'Assistant scientifique',
     description: 'Explique les sciences de façon claire avec des exemples.',
   },
   Conteur: {
     sentenceLabel: 'un conteur',
-    menuLabel: 'Un conteur',
+    menuLabel: 'Conteur',
     description: 'Raconte des histoires et stimule l’imagination.',
   },
   Personnalisé: {
     sentenceLabel: 'un assistant personnalisé',
-    menuLabel: 'Un assistant personnalisé',
+    menuLabel: 'Personnalisé',
     description: 'Assistant librement configurable selon tes envies.',
   },
 });
@@ -69,7 +69,7 @@ export function formatProfileMenuLabel(profileName) {
   if (PROFILE_PRESENTATION[key]) {
     return PROFILE_PRESENTATION[key].menuLabel;
   }
-  return key || 'Un assistant personnalisé';
+  return key || 'Personnalisé';
 }
 
 export function formatProfileDescription(profileItem) {
@@ -77,7 +77,7 @@ export function formatProfileDescription(profileItem) {
   if (PROFILE_PRESENTATION[name]) {
     return PROFILE_PRESENTATION[name].description;
   }
-  return profileItem?.config?.role || 'Profil personnalisé enregistré localement.';
+  return profileItem?.config?.role || 'Profil personnalisé enregistré sur ce PC.';
 }
 
 /**
@@ -146,7 +146,7 @@ export function shouldConfirmProfileSwitch(state, targetProfileConfig) {
  * Prépare la nouvelle configuration locale lors de la sélection d'un profil.
  * - Clone strictement le profil (ne modifie jamais la source JSON)
  * - Vérifie la compatibilité de la voix avec le fournisseur / catalogue actif
- * - N'envoie aucune commande USB ni sauvegarde NVS
+ * - N'envoie aucune commande USB ni sauvegarde NVS directement
  */
 export function buildDraftFromProfile(profileConfig, voiceCatalog = DEFAULT_VOICE_CATALOG) {
   const nextConfig = cloneConfig(profileConfig);

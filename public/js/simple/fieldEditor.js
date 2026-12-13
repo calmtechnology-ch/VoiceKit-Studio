@@ -146,7 +146,7 @@ export function createFieldEditor(dialogEl) {
         btn.append(mainRow);
         const subText = isDisabled ? opt.reason || 'Indisponible' : opt.description || opt.reason || '';
         if (subText) {
-          btn.append(el('small', 'vk-opt-sub', subText));
+          btn.append(el('small', spec.showCheckmark ? 'vk-opt-sub with-indent' : 'vk-opt-sub', subText));
         }
         if (!isDisabled) {
           btn.addEventListener('click', () => commit(opt.value));
@@ -154,6 +154,16 @@ export function createFieldEditor(dialogEl) {
         list.append(btn);
       });
       bodyEl.append(list);
+      if (spec.footerAction && typeof spec.footerAction.onClick === 'function') {
+        bodyEl.append(el('div', 'vk-dialog-divider'));
+        const createBtn = el('button', 'vk-dialog-create-btn', spec.footerAction.label || '+ Créer');
+        createBtn.type = 'button';
+        createBtn.addEventListener('click', () => {
+          closeEditor(false);
+          spec.footerAction.onClick();
+        });
+        bodyEl.append(createBtn);
+      }
     } else if (spec.type === 'voice') {
       const voices = Array.isArray(spec.options) ? spec.options : [];
       let genderFilter = 'all';
@@ -411,10 +421,84 @@ export function createFieldEditor(dialogEl) {
     closeBtn.focus({ preventScroll: true });
   }
 
+  function openProfileForm(
+    { title, hint, initialName = '', initialDescription = '', submitLabel = 'Créer le profil', onSubmit },
+    anchorEl
+  ) {
+    if (!dialogEl) return;
+    const parts = ensureStructure();
+    if (!parts) return;
+
+    const { titleEl, hintEl, bodyEl } = parts;
+    restoreFocusEl = anchorEl || document.activeElement;
+    dialogEl.classList.add('vk-dialog-wide');
+    titleEl.textContent = title || 'Créer un profil sur ce PC';
+    if (hint) {
+      hintEl.textContent = hint;
+      hintEl.hidden = false;
+    } else {
+      hintEl.textContent = '';
+      hintEl.hidden = true;
+    }
+    bodyEl.replaceChildren();
+
+    const form = el('form', 'vk-dialog-form');
+
+    const nameLabel = el('label', 'vk-opt-sub', 'Nom du profil');
+    const nameInput = el('input', 'vk-text-input');
+    nameInput.type = 'text';
+    nameInput.maxLength = 64;
+    nameInput.required = true;
+    nameInput.placeholder = 'Ex. Mon professeur d’italien, Mon spécialiste ESP32…';
+    nameInput.value = initialName;
+
+    const descLabel = el('label', 'vk-opt-sub', 'Courte description (optionnelle)');
+    const descInput = el('input', 'vk-text-input');
+    descInput.type = 'text';
+    descInput.maxLength = 128;
+    descInput.placeholder = 'Ex. M’aide à pratiquer l’italien au quotidien';
+    descInput.value = initialDescription;
+
+    const errorEl = el('div', 'vk-dialog-error');
+    const actions = el('div', 'vk-dialog-actions');
+    const okBtn = el('button', 'vk-btn-primary', submitLabel);
+    okBtn.type = 'submit';
+    const cancelBtn = el('button', 'vk-btn-ghost', 'Annuler');
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', () => closeEditor(true));
+    actions.append(okBtn, cancelBtn);
+
+    form.append(nameLabel, nameInput, descLabel, descInput, errorEl, actions);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      const description = descInput.value.trim();
+      if (!name) {
+        errorEl.textContent = 'Indique un nom pour ce profil.';
+        return;
+      }
+      if (typeof onSubmit === 'function') {
+        const err = onSubmit({ name, description });
+        if (err) {
+          errorEl.textContent = err;
+          return;
+        }
+      }
+      closeEditor(true);
+    });
+
+    bodyEl.append(form);
+    if (dialogEl.open) dialogEl.close();
+    dialogEl.showModal();
+    positionNearAnchor(anchorEl);
+    nameInput.focus({ preventScroll: true });
+  }
+
   return {
     open,
     openConfirm,
     openHelp,
+    openProfileForm,
     close: closeEditor,
   };
 }

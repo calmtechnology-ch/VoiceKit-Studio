@@ -1,15 +1,17 @@
 /**
- * Client Web Serial NDJSON (protocole v1) pour VoiceKit-Studio.
- * Réutilise et étend les bonnes pratiques de VoiceGUI-Lab v0.2.0 :
+ * Client Web Serial NDJSON (protocole v1) pour VoiceKit-Studio v0.3.0.
  * - Trames NDJSON fragmentées et multiples
  * - Séparation stricte des logs firmware texte et des trames protocole
- * - Gestion des délais, reconnexion, mauvais firmware et débranchement USB
- * - Événements asynchrones (ev)
+ * - Délais adaptés par nature d'opération (rapide vs reconnexion IA / NVS)
+ * - Mesure de durée réelle de chaque commande (diagnostics)
+ * - Détection des réponses tardives après timeout au lieu d'un abandon silencieux
  * - Priorité immédiate de STOP
+ * - Libération complète du port série pour partage exclusif avec le flasheur Web
  */
 
 export const PROTOCOL_VERSION = 1;
 const MAX_LINE_BUFFER = 16384;
+const LATE_RESPONSE_WINDOW_MS = 30000;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -19,10 +21,14 @@ export function createSerialClient({
   serialApi = typeof navigator !== 'undefined' ? navigator.serial : null,
   baudRate = 115200,
   defaultTimeoutMs = 4000,
-  saveTimeoutMs = 6000,
+  applyFastTimeoutMs = 5000,
+  applyReconnectTimeoutMs = 16000,
+  saveTimeoutMs = 16000,
   onConnectionChange = null,
   onEvent = null,
   onFirmwareLog = null,
+  onCommandMetric = null,
+  onLateResponse = null,
 } = {}) {
   let port = null;
   let reader = null;
@@ -36,6 +42,7 @@ export function createSerialClient({
   let nextRequestId = 1;
   let lineBuffer = '';
   const pendingRequests = new Map();
+  const timedOutRequests = new Map();
   let sendChain = Promise.resolve();
   let closing = false;
 
@@ -61,9 +68,31 @@ export function createSerialClient({
     emitConnection(extra);
   }
 
+  function emitMetric(metric) {
+    if (typeof onCommandMetric === 'function') {
+      onCommandMetric(metric);
+    }
+  }
+
+  function pruneTimedOutRequests() {
+    const now = Date.now();
+    for (const [id, info] of timedOutRequests.entries()) {
+      if (now - info.startedAt > LATE_RESPONSE_WINDOW_MS) {
+        timedOutRequests.delete(id);
+      }
+    }
+  }
+
   function rejectAllPending(errorMessage) {
     for (const [id, entry] of pendingRequests.entries()) {
       clearTimeout(entry.timer);
+      emitMetric({
+        cmd: entry.cmd,
+        durationMs: Date.now() - entry.startedAt,
+        ok: false,
+        timedOut: false,
+        error: errorMessage,
+      });
       entry.reject(new Error(errorMessage));
       pendingRequests.delete(id);
     }
@@ -105,12 +134,39 @@ export function createSerialClient({
       return;
     }
 
-    // Réponse explicite à une commande
+    // Réponse explicite à une commande en attente
     if (msg.id !== undefined && pendingRequests.has(msg.id)) {
       const entry = pendingRequests.get(msg.id);
       clearTimeout(entry.timer);
       pendingRequests.delete(msg.id);
+      const durationMs = Date.now() - entry.startedAt;
+      emitMetric({
+        cmd: entry.cmd,
+        durationMs,
+        ok: Boolean(msg.ok),
+        timedOut: false,
+        error: msg.ok ? '' : msg.error || msg.message || '',
+      });
       entry.resolve(msg);
+      return;
+    }
+
+    // Réponse tardive arrivée après un timeout local (ne pas ignorer silencieusement)
+    if (msg.id !== undefined && timedOutRequests.has(msg.id)) {
+      const info = timedOutRequests.get(msg.id);
+      timedOutRequests.delete(msg.id);
+      const durationMs = Date.now() - info.startedAt;
+      emitMetric({
+        cmd: info.cmd,
+        durationMs,
+        ok: Boolean(msg.ok),
+        timedOut: true,
+        late: true,
+        error: msg.ok ? 'LATE_RESPONSE' : msg.error || 'LATE_ERROR',
+      });
+      if (typeof onLateResponse === 'function') {
+        onLateResponse({ cmd: info.cmd, id: msg.id, msg, durationMs });
+      }
     }
   }
 
@@ -133,19 +189,25 @@ export function createSerialClient({
     if (closing) return;
     closing = true;
     rejectAllPending(reason === 'unplugged' ? 'CoreS3 débranché.' : 'Connexion USB fermée.');
+    timedOutRequests.clear();
 
     const curReader = reader;
     const curWriter = writer;
     const curPort = port;
+    const curReadLoop = readLoopPromise;
     reader = null;
     writer = null;
     port = null;
+    readLoopPromise = null;
     lineBuffer = '';
 
     try {
       if (curReader) {
         try { await curReader.cancel(); } catch { /* ignore */ }
         try { curReader.releaseLock(); } catch { /* ignore */ }
+      }
+      if (curReadLoop) {
+        try { await Promise.race([curReadLoop, delay(250)]); } catch { /* ignore */ }
       }
       if (curWriter) {
         try { curWriter.releaseLock(); } catch { /* ignore */ }
@@ -155,6 +217,7 @@ export function createSerialClient({
       }
     } finally {
       deviceInfo = null;
+      sendChain = Promise.resolve();
       closing = false;
       setConnection('disconnected', message, { reason });
     }
@@ -204,6 +267,7 @@ export function createSerialClient({
       }
 
       const id = nextRequestId++;
+      const startedAt = Date.now();
       const frame = { v: PROTOCOL_VERSION, id, cmd };
       if (data !== undefined && data !== null) {
         frame.data = data;
@@ -212,11 +276,26 @@ export function createSerialClient({
       const timer = setTimeout(() => {
         if (pendingRequests.has(id)) {
           pendingRequests.delete(id);
-          reject(new Error(`Délai dépassé pour la commande « ${cmd} ».`));
+          pruneTimedOutRequests();
+          timedOutRequests.set(id, { cmd, startedAt });
+          const durationMs = Date.now() - startedAt;
+          emitMetric({
+            cmd,
+            durationMs,
+            ok: false,
+            timedOut: true,
+            error: 'TIMEOUT',
+          });
+          const err = new Error(`Délai dépassé pour la commande « ${cmd} ».`);
+          err.code = 'COMMAND_TIMEOUT';
+          err.cmd = cmd;
+          err.requestId = id;
+          err.durationMs = durationMs;
+          reject(err);
         }
       }, timeoutMs);
 
-      pendingRequests.set(id, { resolve, reject, timer, cmd });
+      pendingRequests.set(id, { resolve, reject, timer, cmd, startedAt });
 
       try {
         const bytes = new TextEncoder().encode(`${JSON.stringify(frame)}\n`);
@@ -224,6 +303,13 @@ export function createSerialClient({
       } catch (err) {
         clearTimeout(timer);
         pendingRequests.delete(id);
+        emitMetric({
+          cmd,
+          durationMs: Date.now() - startedAt,
+          ok: false,
+          timedOut: false,
+          error: 'WRITE_FAILED',
+        });
         reject(new Error(`Échec d'envoi USB : ${err?.message || 'port indisponible'}`));
       }
     });
@@ -266,27 +352,7 @@ export function createSerialClient({
     throw lastErr || new Error('Aucune réponse du CoreS3.');
   }
 
-  async function connect() {
-    if (!isSupported()) {
-      const msg = 'Web Serial API indisponible. Utilisez Google Chrome ou Microsoft Edge sur PC.';
-      setConnection('disconnected', msg);
-      throw new Error(msg);
-    }
-
-    if (port) {
-      await cleanupTransport({ reason: 'reconnect', message: 'Reconnexion…' });
-    }
-
-    setConnection('connecting', 'Sélection du port USB…');
-    let selectedPort;
-    try {
-      selectedPort = await serialApi.requestPort();
-    } catch (err) {
-      const msg = err?.name === 'NotFoundError' ? 'Sélection du port annulée.' : `Erreur port USB : ${err?.message || err}`;
-      setConnection('disconnected', msg);
-      throw new Error(msg);
-    }
-
+  async function openAndIdentifyPort(selectedPort) {
     try {
       setConnection('connecting', 'Ouverture du port série…');
       await selectedPort.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' });
@@ -312,14 +378,58 @@ export function createSerialClient({
     }
   }
 
+  async function connect() {
+    if (!isSupported()) {
+      const msg = 'Web Serial API indisponible. Utilisez Google Chrome ou Microsoft Edge sur PC.';
+      setConnection('disconnected', msg);
+      throw new Error(msg);
+    }
+
+    if (port) {
+      await cleanupTransport({ reason: 'reconnect', message: 'Reconnexion…' });
+    }
+
+    setConnection('connecting', 'Sélection du port USB…');
+    let selectedPort;
+    try {
+      selectedPort = await serialApi.requestPort();
+    } catch (err) {
+      const msg = err?.name === 'NotFoundError' ? 'Sélection du port annulée.' : `Erreur port USB : ${err?.message || err}`;
+      setConnection('disconnected', msg);
+      throw new Error(msg);
+    }
+
+    return openAndIdentifyPort(selectedPort);
+  }
+
+  async function connectWithPort(existingPort) {
+    if (!existingPort) {
+      throw new Error('Aucun port USB fourni pour la reconnexion.');
+    }
+    if (port) {
+      await cleanupTransport({ reason: 'reconnect', message: 'Reconnexion…' });
+    }
+    return openAndIdentifyPort(existingPort);
+  }
+
   async function disconnect() {
     await cleanupTransport({ reason: 'manual', message: 'CoreS3 déconnecté.' });
+  }
+
+  async function releaseForFlasher() {
+    const previousPort = port;
+    await cleanupTransport({ reason: 'flasher', message: 'Port USB libéré pour le flashage.' });
+    return previousPort;
   }
 
   return {
     isSupported,
     connect,
+    connectWithPort,
     disconnect,
+    releaseForFlasher,
+    getActivePort: () => port,
+    isConnected: () => connectionState === 'connected' && Boolean(port && writer),
     sendCommand,
     getState: () => ({
       supported: isSupported(),
@@ -327,13 +437,16 @@ export function createSerialClient({
       statusMessage,
       deviceInfo,
     }),
-    // Helpers de haut niveau
+    // Helpers de haut niveau avec délais adaptés par nature d'opération
     getCapabilities: () => sendCommand('get_capabilities'),
     getStatus: () => sendCommand('get_status'),
     getConfig: () => sendCommand('get_config'),
-    applyConfig: (patch) => sendCommand('apply_config', patch),
+    applyConfig: (patch, { expectsReconnect = false, timeoutMs } = {}) =>
+      sendCommand('apply_config', patch, {
+        timeoutMs: timeoutMs ?? (expectsReconnect ? applyReconnectTimeoutMs : applyFastTimeoutMs),
+      }),
     saveConfig: (cfg) => sendCommand('save_config', cfg, { timeoutMs: saveTimeoutMs }),
-    restoreConfig: () => sendCommand('restore_config'),
+    restoreConfig: () => sendCommand('restore_config', undefined, { timeoutMs: applyReconnectTimeoutMs }),
     getVoices: (provider) => sendCommand('get_voices', provider ? { provider } : undefined),
     testVoice: (text) => sendCommand('test_voice', { text }),
     testTone: () => sendCommand('test_tone'),
@@ -341,7 +454,8 @@ export function createSerialClient({
     finishCapture: () => sendCommand('finish_capture'),
     stop: () => sendCommand('stop', undefined, { priority: true, timeoutMs: 2000 }),
     getDiagnostics: () => sendCommand('get_diagnostics'),
-    resetDefaults: (persist = false) => sendCommand('reset_defaults', { persist }),
+    resetDefaults: (persist = false) =>
+      sendCommand('reset_defaults', { persist }, { timeoutMs: applyReconnectTimeoutMs }),
     // Exposé pour tests unitaires
     _feedTextChunk: feedTextChunk,
     _waitReadLoop: () => readLoopPromise,

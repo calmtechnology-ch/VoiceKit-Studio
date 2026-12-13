@@ -97,6 +97,23 @@ export function createProfilesManager({ storage = typeof localStorage !== 'undef
     return customProfiles[customIndex];
   }
 
+  function updateCustomProfile(customIndex, config) {
+    if (customIndex < 0 || customIndex >= customProfiles.length) {
+      throw new Error('Profil personnalisé introuvable.');
+    }
+    if (hasSecretFields(config)) {
+      throw new Error('Profil refusé : contient des champs secrets.');
+    }
+    const clean = stripSecretsAndUnknownFields(config);
+    const check = validateConfig(clean);
+    if (!check.valid) {
+      throw new Error(check.errors.join(' '));
+    }
+    customProfiles[customIndex] = clean;
+    saveCustomToStorage();
+    return clean;
+  }
+
   function deleteCustomProfile(customIndex) {
     if (customIndex < 0 || customIndex >= customProfiles.length) return;
     customProfiles.splice(customIndex, 1);
@@ -136,6 +153,7 @@ export function createProfilesManager({ storage = typeof localStorage !== 'undef
     loadBuiltInProfiles,
     getAllProfiles,
     addCustomProfile,
+    updateCustomProfile,
     duplicateProfile,
     renameCustomProfile,
     deleteCustomProfile,

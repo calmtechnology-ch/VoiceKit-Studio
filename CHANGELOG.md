@@ -1,5 +1,31 @@
 # Changelog — VoiceKit-Studio
 
+## [0.3.0] - 2026-12-13
+
+### Ajouté et amélioré (Unified Studio & Web Flasher)
+- **Interface unique unifiée (`public/index.html`, `public/css/simple-mode.css`, `public/js/app.js`)** :
+  - Suppression complète du mode Expert (`public/js/ui.js`, `public/css/style.css`, `#expert-shell`, sélecteur Simple/Expert) après migration de toutes ses fonctions utiles dans les 7 onglets et leurs sections dépliables.
+  - Suppression complète du bouton **Essayer** ; panneau principal simplifié à `[ PARLER ] [ Enregistrer ] [ Restaurer ]` + bouton contextuel `Réessayer` uniquement en cas d'erreur de communication.
+  - Nouvel en-tête compact sur une ligne intégrant le bouton **⚡ Firmware** (accessible en permanence, même hors connexion) avec icône SVG locale.
+- **Application automatique en RAM et correction du timeout `apply_config` (`public/js/configSyncController.js`, `public/js/serialClient.js`, `public/js/diagnostics.js`)** :
+  - Contrôleur centralisé de synchronisation avec validation locale, regroupement (coalescing), debounce configurable, une seule requête en vol, protection contre les réponses obsolètes et différé automatique pendant une interaction vocale active.
+  - Délais adaptés à la nature des commandes (reconnexion TLS/WebSocket VoiceKit jusqu'à 16 s), prise en compte des réponses tardives, récupération contrôlée (`get_status` + `get_config`) sans écrasement du brouillon local et mesure des durées de commandes dans les diagnostics.
+  - États de synchronisation lisibles (`Prêt`, `Mise à jour en cours…`, `Modifications actives`, `Modifications non enregistrées`, `Enregistré`, `Reconnexion en cours…`, `Redémarrage nécessaire`, `Hors connexion`, `Synchronisation impossible`) et disparition automatique des notifications temporaires.
+- **Flasheur Web intégré et outil de packaging (`public/js/firmware/*`, `public/css/firmware.css`, `tools/build-firmware-package.mjs`)** :
+  - Intégration locale de `esptool-js@0.7.1` (Apache-2.0) servie par `server.js` sans CDN, chargement différé à l'ouverture de la fenêtre Firmware.
+  - Processus guidé en 6 étapes avec partage exclusif du port USB (`serialPortCoordinator.js`), détection réelle ESP32-S3, validation SHA-256 et plages mémoire (protection NVS en mode Mise à jour), progression réelle 0–100 % en octets, vérification MD5 et reconnexion `hello`.
+  - Commande développeur `npm run firmware:build` extrayant les offsets vérifiés de PlatformIO et générant les paquets personnels exclusivement dans `firmware-packages/local/` (exclu de Git).
+- **Personnalité, instructions et profils personnalisés (`public/js/simple/*`, `public/js/profiles.js`)** :
+  - Nouvelle formulation naturelle (`Mon assistant est [Oscar, mon assistant personnel ▾].`), menu de profils structuré et bouton `[ + Créer un profil ]`.
+  - Gestion complète des profils personnalisés sur ce PC (création, mise à jour, duplication, renommage, suppression avec confirmation, import/export JSON sans secrets) avec protection des 6 profils d'origine.
+  - Bloc compact d'instructions personnalisées (aligné à gauche, 17 px, max 3 lignes + `Voir la suite` + bouton explicite `✎ Modifier`).
+- **Tests automatisés et documentation** :
+  - Extension de la suite de tests : **31 / 31 tests automatisés PASS** (`npm test`).
+  - Ajout de `docs/V030_MIGRATION_ANALYSIS.md`, `docs/WEB_FLASHER.md`, `docs/FIRMWARE_PACKAGING.md`, `docs/QUICK_TEST_V030.md` et `docs/V030_IMPLEMENTATION_REPORT.md`.
+
+### Notes techniques
+- Firmware CoreS3 inchangé (`v0.1.0.2` / `VoiceKit v0.6.7.2`) : aucun reflashage imposé pour passer à VoiceKit Studio v0.3.0.
+
 ## [0.2.0.1] - 2026-12-13
 
 ### Corrigé et amélioré (Simple Mode UX Improvements)

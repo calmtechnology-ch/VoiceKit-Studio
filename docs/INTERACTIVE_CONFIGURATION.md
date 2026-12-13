@@ -1,14 +1,14 @@
-# Configuration interactive — VoiceKit-Studio v0.2.0.1
+# Configuration interactive — VoiceKit-Studio v0.3.0
 
 ## 1. Principe général
 
-VoiceKit-Studio v0.2.0 introduit un **Mode Simple** fondé sur des **phrases interactives en français**, inspiré de la maquette `docs/mockups/VoiceKit-Studio-v2.html`.
+VoiceKit-Studio v0.3.0 propose une **interface unique** fondée sur des **phrases interactives en français**.
 
-L'utilisateur lit une phrase naturelle et clique directement sur les mots en jaune-vert (`#E1FF67`) pour modifier un paramètre dans une fenêtre contextuelle ancrée au mot sélectionné.
+L'utilisateur lit une phrase naturelle et clique directement sur les mots en jaune-vert (`#E1FF67`) pour modifier un paramètre dans une fenêtre contextuelle ancrée au mot sélectionné. Les modifications compatibles sont transmises **automatiquement en mémoire vive (RAM)** au CoreS3 connecté via `configSyncController.js`, sans aucune écriture NVS automatique.
 
-- **Déterministe** : aucune IA supplémentaire n'interprète les phrases ; chaque mot interactif est lié directement à une propriété réelle de `StudioConfig` (`provider`, `language`, `voice`, `style`, `tone`, `accent`, `assistantName`, `role`, `responseLength`, `systemPrompt`, `volume`, `muted`, `mic.*`).
-- **Zéro simulation** : toutes les opérations vocales (écoute de voix, bip matériel, capture Push-to-Talk, conversation IA, télémétrie) sont exécutées réellement par le M5Stack CoreS3.
-- **Double mode `[ Simple ] [ Expert ]`** : bascule instantanée dans l'en-tête sans reconnexion USB ni perte de modification. Le Mode Expert conserve intégralement l'interface `v0.1.0.2`.
+- **Déterministe** : aucune IA supplémentaire n'interprète les phrases ; chaque mot interactif est lié directement à une propriété réelle de `StudioConfig`.
+- **Zéro simulation** : toutes les opérations vocales et de flashage sont exécutées réellement sur le M5Stack CoreS3.
+- **Interface unique** : le mode Expert et le bouton Essayer ont été supprimés après migration de toutes leurs fonctions utiles dans les 7 onglets et leurs sections dépliables.
 
 ---
 
@@ -17,7 +17,7 @@ L'utilisateur lit une phrase naturelle et clique directement sur les mots en jau
 Chaque onglet dispose d'un bouton d'aide contextuelle `ⓘ` donnant une explication courte en langage naturel, accompagnée d'une section dépliable « En savoir plus » pour les détails techniques et les limitations du firmware.
 
 1. **Conversation** : phrase épurée reliant fournisseur (`Gemini` / `OpenAI`), langue, voix (noms lisibles `Alloy`, `Kore`, avec filtre de genre et bouton haut-parleur 🔊 pour écoute réelle via `voicePreview.js`) et ton. Une section dépliable « Style et accent » permet d'ajuster finement le style vocal et l'accent optionnel.
-2. **Personnalité** : le sélecteur de profil est intégré comme premier paramètre interactif de la phrase (*« Je veux que mon assistant soit [mon assistant personnel Oscar ▾]. »*), réutilisant les 6 profils JSON via `profilesManager` avec coche `✓`, description et confirmation uniquement en cas de risque d'écrasement de modifications manuelles. Un badge discret signale `Profil <nom> modifié` lorsqu'un profil a été ajusté localement.
+2. **Personnalité** : formulation naturelle (*« Mon assistant est [Oscar, mon assistant personnel ▾]. »*), menu structuré avec `[ + Créer un profil ]`, bloc compact de 3 lignes pour les instructions personnalisées avec bouton explicite `✎ Modifier`, sections dépliables `Identité de l’assistant` et `Gérer mes profils sur ce PC`.
 3. **Écoute** : phrase en langage naturel sans jargon technique (`RMS`, `ms`) ; déclenchement unique (Push-to-Talk à deux appuis) affiché en texte normal, durée maximale en secondes, filtrage du silence `normal` (valeurs recommandées VoiceKit) ou `personnalisé`, avec section dépliable « Réglages détaillés » pour les seuils exacts.
 4. **Audio** : voix + bouton 🔊, volume (curseur `0–100 %` avec prévisualisation), activation/coupure du haut-parleur, phrase de test personnalisable et bouton `Tester le haut-parleur` (`test_tone`).
 5. **Actions** : message clair indiquant que les actions personnalisées seront disponibles dans une prochaine version, accompagné d'un aperçu visuel non interactif.

@@ -1,7 +1,8 @@
 /**
- * Vue principale du Mode Simple (VoiceKit Studio v0.2.0.1 — Interactive Configuration).
- * Partage strictement le même état, le même client série, les mêmes validations,
- * les mêmes profils et les mêmes diagnostics que le Mode Expert.
+ * Vue principale unifiée de VoiceKit Studio v0.3.0.
+ * Interface unique à phrases interactives, bloc compact d'instructions,
+ * gestion complète des profils personnalisés et sections techniques dépliables.
+ * Construction 100 % par API DOM (aucune injection HTML).
  */
 
 import {
@@ -12,6 +13,8 @@ import {
 } from '../configuration.js';
 import {
   applyProviderSwitch,
+  formatProviderName,
+  formatVoiceDisplayName,
   resolveCapabilities,
 } from './capabilityResolver.js';
 import { createFieldEditor } from './fieldEditor.js';
@@ -56,9 +59,9 @@ function formatUptime(ms) {
 
 export function createSimpleView({ actions }) {
   const fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
-  let volumeDebounceTimer = null;
   let lastRenderState = null;
   let lastRenderCaps = null;
+  let instructionsExpanded = false;
 
   const helpBtn = document.getElementById('simple-help-btn');
   if (helpBtn) {
@@ -75,9 +78,9 @@ export function createSimpleView({ actions }) {
       syncBadge: document.getElementById('simple-sync-badge'),
       summaryEl: document.getElementById('simple-summary'),
       mainVoiceBtn: document.getElementById('simple-voice-btn'),
-      btnTry: document.getElementById('simple-btn-try'),
       btnSave: document.getElementById('simple-btn-save'),
       btnRestore: document.getElementById('simple-btn-restore'),
+      btnRetry: document.getElementById('simple-btn-retry'),
       infoEl: document.getElementById('simple-info'),
       deviceBtn: document.getElementById('simple-device'),
       deviceWave: document.getElementById('simple-device-wave'),
@@ -95,6 +98,37 @@ export function createSimpleView({ actions }) {
     }
   }
 
+  function openCreateProfileDialog(state, anchorEl) {
+    fieldEditor.openProfileForm(
+      {
+        title: 'Créer un profil sur ce PC',
+        hint: 'Ce profil sera enregistré localement sur ce PC (sans aucun secret). Pour le conserver sur le CoreS3 après redémarrage, clique ensuite sur Enregistrer.',
+        initialName: '',
+        initialDescription: state.draftConfig.role || '',
+        submitLabel: 'Créer le profil',
+        onSubmit: ({ name, description }) => actions.createCustomProfile(name, description),
+      },
+      anchorEl
+    );
+  }
+
+  function openInstructionsEditor(state, caps, anchorEl) {
+    fieldEditor.open(
+      {
+        type: 'textarea',
+        label: 'Instructions personnalisées',
+        hint: 'Décris comment tu veux que ton assistant se comporte. La modification est transmise après validation.',
+        value: state.draftConfig.systemPrompt || '',
+        maxLength: caps.maxSystemPromptLength,
+        placeholder: "Ex. Tu t'appelles Oscar. Tu es un assistant bienveillant…",
+        onCommit: (nextText) => {
+          actions.updateDraftField('systemPrompt', nextText);
+        },
+      },
+      anchorEl
+    );
+  }
+
   function handleFieldCommit(state, token, newValue, anchorEl) {
     const field = token.field;
     if (!field) return;
@@ -106,7 +140,6 @@ export function createSimpleView({ actions }) {
       if (!target) return;
 
       if (shouldConfirmProfileSwitch(state, target.config)) {
-        // Ouvrir la confirmation après fermeture de l'éditeur courant
         requestAnimationFrame(() => {
           fieldEditor.openConfirm(
             {
@@ -158,7 +191,7 @@ export function createSimpleView({ actions }) {
       const vol = Math.max(0, Math.min(100, Math.round(Number(newValue))));
       actions.updateDraftField('volume', vol, {
         alsoUnmute: true,
-        notice: `Volume réglé à ${vol} %. Tes modifications sont prêtes à être essayées.`,
+        notice: `Volume réglé à ${vol} %.`,
       });
       return;
     }
@@ -166,7 +199,6 @@ export function createSimpleView({ actions }) {
     if (field === 'muted') {
       const muted = Boolean(newValue);
       actions.updateDraftField('muted', muted, {
-        immediateAudioPatch: state.connectionState === 'connected' ? { muted } : null,
         notice: muted ? 'Son du haut-parleur coupé.' : 'Son du haut-parleur activé.',
       });
       return;
@@ -202,15 +234,12 @@ export function createSimpleView({ actions }) {
       required: token.required,
       allowEmpty: token.allowEmpty,
       formatValue: token.formatValue,
-      onLiveInput:
-        token.field === 'volume' && state.connectionState === 'connected'
-          ? (vol) => {
-              if (volumeDebounceTimer) clearTimeout(volumeDebounceTimer);
-              volumeDebounceTimer = setTimeout(() => {
-                actions.livePreviewVolume(vol);
-              }, 140);
-            }
-          : null,
+      footerAction: token.hasCreateProfileAction
+        ? {
+            label: '+ Créer un profil',
+            onClick: () => openCreateProfileDialog(state, anchorEl),
+          }
+        : null,
       onCommit: (nextVal) => handleFieldCommit(state, token, nextVal, anchorEl),
     };
 
@@ -225,18 +254,20 @@ export function createSimpleView({ actions }) {
     const connecting = state.connectionState === 'connecting';
     const ds = state.deviceStatus;
 
-    // Sélecteur de mode Simple / Expert
-    const btnSimple = document.getElementById('mode-btn-simple');
-    const btnExpert = document.getElementById('mode-btn-expert');
-    if (btnSimple) btnSimple.setAttribute('aria-pressed', String(state.uiMode === 'simple'));
-    if (btnExpert) btnExpert.setAttribute('aria-pressed', String(state.uiMode === 'expert'));
+    // Bouton Firmware : toujours accessible (même déconnecté ou firmware incompatible)
+    const fwBtn = document.getElementById('btn-firmware');
+    if (fwBtn) {
+      fwBtn.disabled = false;
+    }
 
     // État USB réel (compact)
     const usbEl = document.getElementById('simple-usb-status');
     if (usbEl) {
-      usbEl.textContent = connecting ? 'Connexion…' : 'CoreS3';
-      usbEl.dataset.tone = connected ? 'good' : connecting ? 'warn' : 'off';
-      usbEl.title = connected
+      usbEl.textContent = state.flashingActive ? 'Flashage…' : connecting ? 'Connexion…' : 'CoreS3';
+      usbEl.dataset.tone = state.flashingActive ? 'warn' : connected ? 'good' : connecting ? 'warn' : 'off';
+      usbEl.title = state.flashingActive
+        ? 'Installation du firmware en cours'
+        : connected
         ? 'CoreS3 connecté par USB'
         : connecting
         ? 'Connexion USB en cours…'
@@ -247,7 +278,7 @@ export function createSimpleView({ actions }) {
     const wifiEl = document.getElementById('simple-wifi-status');
     if (wifiEl) {
       wifiEl.textContent = 'Wi-Fi';
-      if (!connected || !ds) {
+      if (!connected || !ds || state.flashingActive) {
         wifiEl.dataset.tone = 'off';
         wifiEl.title = 'Connecte le CoreS3 pour lire l’état Wi-Fi';
       } else if (ds.wifiConnected) {
@@ -259,12 +290,12 @@ export function createSimpleView({ actions }) {
       }
     }
 
-    // Bouton Connecter / Déconnecter (style primaire ou secondaire ghost explicite)
+    // Bouton Connecter / Déconnecter
     const connectBtn = document.getElementById('simple-btn-connect');
     if (connectBtn) {
       connectBtn.textContent = connected ? 'Déconnecter' : connecting ? 'Connexion…' : 'Connecter';
       connectBtn.title = connected ? 'Déconnecter le CoreS3' : 'Connecter le CoreS3 en USB';
-      connectBtn.disabled = connecting;
+      connectBtn.disabled = connecting || Boolean(state.flashingActive);
       connectBtn.classList.toggle('vk-btn-primary', !connected);
       connectBtn.classList.toggle('vk-btn-ghost', connected);
     }
@@ -314,6 +345,156 @@ export function createSimpleView({ actions }) {
     return vadGrid;
   }
 
+  function buildInstructionsCard(state, caps) {
+    const card = el('div', 'vk-instructions-card');
+    const head = el('div', 'vk-instructions-head');
+    head.append(el('span', 'vk-instructions-title', 'Instructions personnalisées'));
+
+    const editBtn = el('button', 'vk-btn-ghost vk-btn-sm', '✎ Modifier');
+    editBtn.type = 'button';
+    editBtn.id = 'btn-edit-instructions';
+    editBtn.addEventListener('click', () => openInstructionsEditor(state, caps, editBtn));
+    head.append(editBtn);
+
+    const rawText = String(state.draftConfig.systemPrompt || '').trim();
+    const textEl = el(
+      'p',
+      `vk-instructions-text${rawText ? '' : ' is-empty'}${rawText && !instructionsExpanded ? ' is-clamped' : ''}`,
+      rawText || 'Aucune instruction personnalisée définie.'
+    );
+    textEl.id = 'personality-instructions-preview';
+
+    card.append(head, textEl);
+
+    const lineCount = rawText ? rawText.split(/\r?\n/).length : 0;
+    const isLong = rawText.length > 160 || lineCount > 3;
+    if (isLong) {
+      const foot = el('div', 'vk-instructions-foot');
+      const toggleBtn = el('button', 'vk-link-btn', instructionsExpanded ? 'Réduire' : 'Voir la suite');
+      toggleBtn.type = 'button';
+      toggleBtn.addEventListener('click', () => {
+        instructionsExpanded = !instructionsExpanded;
+        render(state);
+      });
+      foot.append(toggleBtn);
+      card.append(foot);
+    }
+
+    return card;
+  }
+
+  function buildProfilesManagerDetails(state) {
+    const details = el('details', 'vk-details');
+    details.id = 'simple-profiles-manager';
+    details.append(el('summary', '', 'Gérer mes profils sur ce PC'));
+
+    details.append(
+      el(
+        'p',
+        'vk-subtle-note',
+        'Créer un profil sur ce PC sauvegarde une configuration réutilisable localement (sans secrets). Pour conserver tes réglages sur le CoreS3 après redémarrage, utilise le bouton Enregistrer.'
+      )
+    );
+
+    const topRow = el('div', 'vk-extra-row');
+    topRow.style.marginTop = '8px';
+
+    const createBtn = el('button', 'vk-btn-primary vk-btn-sm', '+ Créer un profil');
+    createBtn.type = 'button';
+    createBtn.addEventListener('click', () => openCreateProfileDialog(state, createBtn));
+
+    const importBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Importer JSON');
+    importBtn.type = 'button';
+    importBtn.addEventListener('click', () => actions.importProfile());
+
+    const exportCurBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter la config active');
+    exportCurBtn.type = 'button';
+    exportCurBtn.addEventListener('click', () => actions.exportCurrentProfile());
+
+    topRow.append(createBtn, importBtn, exportCurBtn);
+    details.append(topRow);
+
+    const list = el('div', 'vk-profile-list');
+    const all = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
+    const activeName = state.draftConfig.profileName;
+
+    all.forEach((item, idx) => {
+      const p = item.config;
+      const row = el('div', 'vk-profile-row');
+
+      const info = el('div', 'vk-profile-row-info');
+      const titleText = `${p.profileName}${p.profileName === activeName ? ' · actif' : ''}${item.builtIn ? ' (origine)' : ' (personnel)'}`;
+      info.append(el('span', 'vk-profile-row-name', titleText));
+      info.append(
+        el(
+          'span',
+          'vk-profile-row-meta',
+          `${formatProviderName(p.provider)} · ${formatVoiceDisplayName(p.voice)} · ${p.language} · ${p.volume} %`
+        )
+      );
+
+      const rowActions = el('div', 'vk-profile-row-actions');
+
+      const dupBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Dupliquer');
+      dupBtn.type = 'button';
+      dupBtn.addEventListener('click', () => actions.duplicateProfile(idx));
+      rowActions.append(dupBtn);
+
+      const expBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter');
+      expBtn.type = 'button';
+      expBtn.addEventListener('click', () => actions.exportProfileByIndex(idx));
+      rowActions.append(expBtn);
+
+      if (!item.builtIn) {
+        const customIdx = Number(item.id.replace('custom-', ''));
+
+        const updateBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Mettre à jour');
+        updateBtn.type = 'button';
+        updateBtn.title = 'Remplace ce profil local par les réglages actuels.';
+        updateBtn.addEventListener('click', () => actions.updateCustomProfileFromDraft(customIdx));
+        rowActions.append(updateBtn);
+
+        const renameBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Renommer');
+        renameBtn.type = 'button';
+        renameBtn.addEventListener('click', () => {
+          fieldEditor.openProfileForm(
+            {
+              title: 'Renommer le profil',
+              initialName: p.profileName,
+              initialDescription: p.role || '',
+              submitLabel: 'Enregistrer le nom',
+              onSubmit: ({ name, description }) => actions.renameCustomProfile(customIdx, name, description),
+            },
+            renameBtn
+          );
+        });
+        rowActions.append(renameBtn);
+
+        const delBtn = el('button', 'vk-btn-danger vk-btn-sm', 'Supprimer');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', () => {
+          fieldEditor.openConfirm(
+            {
+              title: 'Supprimer le profil',
+              message: `Supprimer définitivement le profil personnalisé « ${p.profileName} » de ce PC ?`,
+              confirmLabel: 'Supprimer',
+              cancelLabel: 'Annuler',
+              onConfirm: () => actions.deleteCustomProfile(customIdx),
+            },
+            delBtn
+          );
+        });
+        rowActions.append(delBtn);
+      }
+
+      row.append(info, rowActions);
+      list.append(row);
+    });
+
+    details.append(list);
+    return details;
+  }
+
   function renderTabExtras(state, caps) {
     const extras = document.getElementById('simple-tab-extras');
     if (!extras) return;
@@ -341,7 +522,6 @@ export function createSimpleView({ actions }) {
         extras.append(bar);
       }
 
-      // Option discrète pour style et accent si l'utilisateur souhaite les ajuster
       const styleDetails = el('details', 'vk-details');
       styleDetails.append(el('summary', '', 'Style et accent'));
       const grid = el('div', 'vk-adv-grid');
@@ -376,7 +556,10 @@ export function createSimpleView({ actions }) {
     }
 
     if (tab === 'personality') {
-      // Avertissement important : redémarrage nécessaire après modification des instructions
+      // Bloc compact d'instructions personnalisées
+      extras.append(buildInstructionsCard(state, caps));
+
+      // Avertissement spécifique VoiceKit : redémarrage nécessaire après modification des instructions
       const promptDiffersFromApplied =
         Boolean(state.appliedConfig) && (cfg.systemPrompt || '') !== (state.appliedConfig.systemPrompt || '');
       if (state.promptRequiresReboot || promptDiffersFromApplied) {
@@ -388,18 +571,45 @@ export function createSimpleView({ actions }) {
         extras.append(warn);
       }
 
-      // Indicateur si le profil sélectionné a été modifié localement
+      // Badge discret si le profil sélectionné a été modifié localement
       const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
       const profileStatus = getActiveProfileStatus(cfg, profiles);
       if (profileStatus.isModified) {
         extras.append(el('span', 'vk-profile-modified-badge', profileStatus.modifiedLabel));
       }
 
-      // Section dépliable : instructions complètes transmises
-      const details = el('details', 'vk-details');
-      details.append(el('summary', '', 'Voir les instructions complètes'));
-      details.append(el('pre', 'vk-prompt-box', buildEffectivePromptPreview(cfg)));
-      extras.append(details);
+      // Section dépliable : Identité de l'assistant (migrée du mode Expert)
+      const identityDetails = el('details', 'vk-details');
+      identityDetails.append(el('summary', '', 'Identité de l’assistant'));
+      const idGrid = el('div', 'vk-adv-grid');
+
+      const nameWrap = el('label', 'vk-adv-field');
+      nameWrap.append(el('span', '', 'Nom de l’assistant'));
+      const nameInput = el('input', 'vk-adv-input');
+      nameInput.type = 'text';
+      nameInput.maxLength = 64;
+      nameInput.value = cfg.assistantName || '';
+      nameInput.addEventListener('change', () => {
+        const trimmed = nameInput.value.trim();
+        if (trimmed) actions.updateDraftField('assistantName', trimmed);
+      });
+      nameWrap.append(nameInput);
+
+      const roleWrap = el('label', 'vk-adv-field');
+      roleWrap.append(el('span', '', 'Rôle / courte description'));
+      const roleInput = el('input', 'vk-adv-input');
+      roleInput.type = 'text';
+      roleInput.maxLength = 128;
+      roleInput.value = cfg.role || '';
+      roleInput.addEventListener('change', () => actions.updateDraftField('role', roleInput.value.trim()));
+      roleWrap.append(roleInput);
+
+      idGrid.append(nameWrap, roleWrap);
+      identityDetails.append(idGrid);
+      extras.append(identityDetails);
+
+      // Section dépliable : gestion des profils personnalisés sur ce PC
+      extras.append(buildProfilesManagerDetails(state));
       return;
     }
 
@@ -407,6 +617,18 @@ export function createSimpleView({ actions }) {
       const details = el('details', 'vk-details');
       details.id = 'simple-listening-details';
       details.append(el('summary', '', 'Réglages détaillés'));
+
+      if (connected && ds) {
+        const rmsRow = el('div', 'vk-extra-row');
+        const rmsPill = el(
+          'span',
+          `vk-rms-pill${ds.micClipping ? ' is-warn' : ''}`,
+          `Niveau micro temps réel : ${ds.micLevelRms || 0} RMS${ds.micClipping ? ' · SATURATION' : ''}`
+        );
+        rmsRow.append(rmsPill);
+        details.append(rmsRow);
+      }
+
       details.append(buildMicDetailsGrid(cfg));
 
       const recBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Valeurs recommandées VoiceKit');
@@ -454,17 +676,23 @@ export function createSimpleView({ actions }) {
         connected ? 'Déconnecter' : 'Connecter'
       );
       connBtn.type = 'button';
+      connBtn.disabled = Boolean(state.flashingActive);
       connBtn.addEventListener('click', () => actions.toggleConnect());
       row.append(connBtn);
 
       const refreshBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Actualiser');
       refreshBtn.type = 'button';
-      refreshBtn.disabled = !connected;
+      refreshBtn.disabled = !connected || Boolean(state.flashingActive);
       refreshBtn.addEventListener('click', () => actions.refreshFromDevice());
       row.append(refreshBtn);
+
+      const fwBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Installer / mettre à jour le firmware');
+      fwBtn.type = 'button';
+      fwBtn.addEventListener('click', () => actions.openFirmwareDialog());
+      row.append(fwBtn);
+
       extras.append(row);
 
-      // Informations techniques déplacées dans une section dépliable
       const techDetails = el('details', 'vk-details');
       techDetails.id = 'simple-connection-tech';
       techDetails.append(el('summary', '', 'Informations techniques'));
@@ -509,14 +737,15 @@ export function createSimpleView({ actions }) {
       vadDetails.append(resetMicBtn);
       extras.append(vadDetails);
 
-      // 2. Instructions système
+      // 2. Instructions système (prompt effectif complet transmis au fournisseur)
       const promptDetails = el('details', 'vk-details');
-      promptDetails.append(el('summary', '', 'Instructions système'));
+      promptDetails.append(el('summary', '', 'Instructions système complètes (prompt effectif)'));
       promptDetails.append(el('pre', 'vk-prompt-box', buildEffectivePromptPreview(cfg)));
       extras.append(promptDetails);
 
-      // 3. Diagnostics
+      // 3. Diagnostics complets + durées commandes USB
       const m = state.diagnosticsManager.getMetrics();
+      const cmdSummary = state.diagnosticsManager.getCommandSummary();
       const diagDetails = el('details', 'vk-details');
       diagDetails.append(el('summary', '', 'Diagnostics'));
       const diagGrid = el('div', 'vk-kv-grid');
@@ -525,6 +754,12 @@ export function createSimpleView({ actions }) {
         ['VoiceKit', m ? `v${m.voiceKitVersion}` : '—'],
         ['Temps de fonctionnement', m ? formatUptime(m.uptimeMs) : '—'],
         ['Latence réponse', m && m.responseLatencyMs >= 0 ? `${m.responseLatencyMs} ms` : 'N/D'],
+        ['Durée moy. voice.update()', m ? `${m.avgVoiceUpdateUs} µs` : '—'],
+        ['Reconnexions', m ? String(m.reconnectCount) : '—'],
+        ['Erreurs cumulées', m ? String(m.errorCount) : '—'],
+        ['Dernière erreur', m && m.lastError ? m.lastError : 'Aucune'],
+        ['Commandes USB (moy. / max)', cmdSummary.count > 0 ? `${cmdSummary.avgMs} ms / ${cmdSummary.maxMs} ms` : '—'],
+        ['Dernier apply_config', cmdSummary.lastApplyMs !== null ? `${cmdSummary.lastApplyMs} ms` : '—'],
       ];
       diagItems.forEach(([k, v]) => {
         const box = el('div', 'vk-kv-item');
@@ -537,10 +772,13 @@ export function createSimpleView({ actions }) {
       refDiag.type = 'button';
       refDiag.disabled = !connected;
       refDiag.addEventListener('click', () => actions.refreshDiagnostics());
+      const copyDiag = el('button', 'vk-btn-ghost vk-btn-sm', 'Copier le diagnostic');
+      copyDiag.type = 'button';
+      copyDiag.addEventListener('click', () => actions.copyDiagnostics());
       const expDiag = el('button', 'vk-btn-ghost vk-btn-sm', 'Exporter le diagnostic');
       expDiag.type = 'button';
       expDiag.addEventListener('click', () => actions.exportDiagnostics());
-      diagRow.append(refDiag, expDiag);
+      diagRow.append(refDiag, copyDiag, expDiag);
       diagDetails.append(diagRow);
       extras.append(diagDetails);
 
@@ -564,11 +802,30 @@ export function createSimpleView({ actions }) {
       memDetails.append(memGrid);
       extras.append(memDetails);
 
-      // 5. Journaux
+      // 5. Journaux (filtrables + Effacer)
       const logDetails = el('details', 'vk-details');
       logDetails.append(el('summary', '', 'Journaux'));
+      const filterRow = el('div', 'vk-extra-row');
+      filterRow.style.marginTop = '8px';
+      [
+        ['all', 'Tous'],
+        ['error', 'Erreurs'],
+        ['warn', 'Avertissements'],
+      ].forEach(([lvl, lbl]) => {
+        const fBtn = el('button', 'vk-chip-btn', lbl);
+        fBtn.type = 'button';
+        fBtn.setAttribute('aria-pressed', String(state.logFilter === lvl));
+        fBtn.addEventListener('click', () => actions.setLogFilter(lvl));
+        filterRow.append(fBtn);
+      });
+      const clearBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Effacer');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', () => actions.clearLogs());
+      filterRow.append(clearBtn);
+      logDetails.append(filterRow);
+
       const logList = el('ul', 'vk-log-list');
-      const logs = state.diagnosticsManager.getLogs('all').slice(0, 20);
+      const logs = state.diagnosticsManager.getLogs(state.logFilter).slice(0, 40);
       if (logs.length === 0) {
         logList.append(el('li', 'vk-log-empty', 'Aucun événement enregistré.'));
       } else {
@@ -584,6 +841,7 @@ export function createSimpleView({ actions }) {
       const ioDetails = el('details', 'vk-details');
       ioDetails.append(el('summary', '', 'Import, export et restauration'));
       const ioRow = el('div', 'vk-extra-row');
+      ioRow.style.marginTop = '8px';
       const impBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Importer un profil JSON');
       impBtn.type = 'button';
       impBtn.addEventListener('click', () => actions.importProfile());
@@ -596,22 +854,30 @@ export function createSimpleView({ actions }) {
         appliedConfig: state.appliedConfig,
         savedConfig: state.savedConfig,
         syncUncertain: Boolean(state.syncUncertain),
+        syncPhase: state.syncState?.phase || 'idle',
       });
       const restBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Restaurer les réglages enregistrés');
       restBtn.type = 'button';
       restBtn.disabled = !cfgActions.canRestore || Boolean(state.configBusy);
+      restBtn.title = cfgActions.restoreReason;
       restBtn.addEventListener('click', () => actions.restoreConfig());
-      ioRow.append(impBtn, expBtn, restBtn);
+      const resetDefBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Valeurs par défaut');
+      resetDefBtn.type = 'button';
+      resetDefBtn.addEventListener('click', () => {
+        fieldEditor.openConfirm(
+          {
+            title: 'Réinitialiser aux valeurs par défaut',
+            message: 'Revenir aux réglages d’usine (Oscar) en mémoire vive ? Tes réglages enregistrés sur le CoreS3 ne seront pas écrasés tant que tu ne cliques pas sur Enregistrer.',
+            confirmLabel: 'Réinitialiser',
+            cancelLabel: 'Annuler',
+            onConfirm: () => actions.resetToDefaults(),
+          },
+          resetDefBtn
+        );
+      });
+      ioRow.append(impBtn, expBtn, restBtn, resetDefBtn);
       ioDetails.append(ioRow);
       extras.append(ioDetails);
-
-      // Accès direct au mode Expert
-      const toolsRow = el('div', 'vk-extra-row');
-      const expertBtn = el('button', 'vk-btn-primary vk-btn-sm', 'Ouvrir le mode Expert');
-      expertBtn.type = 'button';
-      expertBtn.addEventListener('click', () => actions.setUiMode('expert'));
-      toolsRow.append(expertBtn);
-      extras.append(toolsRow);
     }
   }
 
@@ -631,7 +897,6 @@ export function createSimpleView({ actions }) {
       onEdit: (token, anchorEl) => openTokenEditor(state, caps, token, anchorEl),
       onAction: (actionName) => {
         if (actionName === 'preview-voice') actions.testVoice();
-        else if (actionName === 'switch-expert') actions.setUiMode('expert');
       },
     });
 
@@ -648,6 +913,7 @@ export function createSimpleView({ actions }) {
   return {
     render,
     renderChromeOnly,
+    openConfirm: (opts, anchorEl) => fieldEditor.openConfirm(opts, anchorEl),
     closeEditor: () => fieldEditor.close(false),
   };
 }

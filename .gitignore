@@ -3,6 +3,11 @@ firmware/include/secrets.h
 *.env
 .env*
 
+# Paquets de firmware locaux / binaires personnels (peuvent contenir secrets.h)
+firmware-packages/local/
+firmware-packages/**/*.bin
+*.bin
+
 # PlatformIO
 firmware/.pio/
 .pio/

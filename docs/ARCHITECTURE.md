@@ -1,4 +1,4 @@
-# Architecture — VoiceKit-Studio v0.2.0
+# Architecture — VoiceKit-Studio v0.3.0
 
 ## 1. Vue d'ensemble
 
@@ -45,15 +45,17 @@ VoiceKit-Studio est composé de deux sous-systèmes indépendants communiquant e
 
 ## 3. Application Web (`server.js` + `public/`)
 
-- **`server.js`** : Serveur HTTP Node.js pur (zéro dépendance externe, zéro CDN), écoute sur `127.0.0.1:3000`, sert `public/` et `profiles/`.
-- **Double mode d'interface (`Simple` / `Expert`) partageant strictement le même noyau** (`app.js`, `serialClient.js`, `configuration.js`, `voicePreview.js`, `profiles.js`, `diagnostics.js`) :
-  - **Mode Simple (`public/js/simple/` + `public/css/simple-mode.css`)** : moteur déclaratif de phrases interactives (`sentenceRenderer.js`, `sentenceDefinitions.js`, `fieldEditor.js`, `capabilityResolver.js`, `livePanel.js`, `simpleView.js`) sur 7 onglets (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`) et panneau CoreS3 en direct.
-  - **Mode Expert (`public/js/ui.js` + `public/css/style.css`)** : architecture 3 zones (Navigation 8 rubriques, Configuration, CoreS3 en direct).
-  - Bascule instantanée sans reconnexion USB ni duplication d'événements série. Seule la préférence d'affichage (`simple` | `expert`) est mémorisée dans `localStorage`.
+- **`server.js`** : Serveur HTTP Node.js pur (aucun CDN), écoute sur `127.0.0.1:3000`, sert `public/`, `profiles/`, `/api/profiles`, `/api/firmware/official` et le bundle local `/vendor/esptool-js/bundle.js`.
+- **Interface unique à phrases interactives** (`app.js`, `configSyncController.js`, `serialClient.js`, `configuration.js`, `voicePreview.js`, `profiles.js`, `diagnostics.js`, `public/js/simple/*`, `public/css/simple-mode.css`) :
+  - 7 onglets (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`) et panneau **CoreS3 en direct**.
+  - Application automatique des modifications compatibles en RAM via `configSyncController.js` (sans écriture NVS automatique).
+- **Flasheur Web chargé à la demande (`public/js/firmware/*` + `public/css/firmware.css`)** :
+  - `serialPortCoordinator.js` assure le verrouillage exclusif du port Web Serial entre VoiceKit Studio et `esptool-js`.
+  - Validation complète du manifeste, des plages mémoire et des empreintes SHA-256 avant toute écriture flash.
 - **Séparation des 3 états de configuration** :
   1. `draftConfig` : en cours d'édition dans le navigateur.
-  2. `appliedConfig` : appliquée en RAM sur le CoreS3.
-  3. `savedConfig` : enregistrée durablement en NVS sur le CoreS3.
+  2. `appliedConfig` : appliquée automatiquement en RAM sur le CoreS3.
+  3. `savedConfig` : enregistrée durablement en NVS sur le CoreS3 (uniquement sur clic **Enregistrer**).
 
 ## 4. Contraintes respectées
 

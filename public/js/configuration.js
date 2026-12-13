@@ -331,23 +331,53 @@ export const CONFIG_STATUS_META = Object.freeze({
     badgeClass: 'badge-neutral',
     color: 'gray',
   },
+  ready: {
+    label: 'Prêt',
+    badgeClass: 'badge-success',
+    color: 'green',
+  },
+  updating: {
+    label: 'Mise à jour en cours…',
+    badgeClass: 'badge-primary',
+    color: 'blue',
+  },
+  reconnecting: {
+    label: 'Reconnexion en cours…',
+    badgeClass: 'badge-primary',
+    color: 'blue',
+  },
+  active_changes: {
+    label: 'Modifications actives',
+    badgeClass: 'badge-primary',
+    color: 'blue',
+  },
+  unsaved: {
+    label: 'Modifications non enregistrées',
+    badgeClass: 'badge-warning',
+    color: 'orange',
+  },
   pending_changes: {
-    label: 'Modifications en attente',
+    label: 'Modifications non enregistrées',
     badgeClass: 'badge-warning',
     color: 'orange',
   },
   trial_active: {
-    label: 'Essai en cours',
+    label: 'Modifications actives',
     badgeClass: 'badge-primary',
     color: 'blue',
   },
   saved: {
-    label: 'Configuration enregistrée',
+    label: 'Enregistré',
     badgeClass: 'badge-success',
     color: 'green',
   },
+  sync_error: {
+    label: 'Synchronisation impossible',
+    badgeClass: 'badge-danger',
+    color: 'red',
+  },
   sync_needed: {
-    label: 'Synchronisation nécessaire',
+    label: 'Synchronisation impossible',
     badgeClass: 'badge-danger',
     color: 'red',
   },
@@ -359,13 +389,70 @@ export const CONFIG_STATUS_META = Object.freeze({
 });
 
 /**
- * Calcule l'état unique de configuration affiché dans le bandeau supérieur :
- * - 'offline'         : GRIS   — Hors connexion
- * - 'sync_needed'     : ROUGE  — Synchronisation nécessaire
- * - 'pending_changes' : ORANGE — Modifications en attente
- * - 'trial_active'    : BLEU   — Essai en cours
- * - 'reboot_required' : ORANGE — Redémarrage nécessaire
- * - 'saved'           : VERT   — Configuration enregistrée
+ * Indique si un patch de configuration nécessite une reconnexion de session IA.
+ */
+export function doesPatchRequireReconnect(patch, currentConfig = null) {
+  if (!patch || typeof patch !== 'object') return false;
+  for (const field of VOICE_CONFIG_FIELDS) {
+    if (patch[field] !== undefined) {
+      if (!currentConfig || patch[field] !== currentConfig[field]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Calcule un patch minimal cohérent entre draftConfig et appliedConfig.
+ * Si le fournisseur change, regroupe fournisseur, voix et paramètres vocaux compatibles
+ * en une seule opération atomique.
+ */
+export function computeConfigPatch(draftConfig, appliedConfig) {
+  if (!draftConfig || typeof draftConfig !== 'object') return {};
+  const cleanDraft = stripSecretsAndUnknownFields(draftConfig);
+  if (!appliedConfig) return cleanDraft;
+
+  const cleanApplied = stripSecretsAndUnknownFields(appliedConfig);
+  const patch = {};
+
+  for (const key of Object.keys(cleanDraft)) {
+    if (key === 'schemaVersion') continue;
+    if (key === 'mic') {
+      const micDiff = {};
+      for (const mk of Object.keys(cleanDraft.mic)) {
+        if (cleanDraft.mic[mk] !== cleanApplied.mic?.[mk]) {
+          micDiff[mk] = cleanDraft.mic[mk];
+        }
+      }
+      if (Object.keys(micDiff).length > 0) {
+        patch.mic = { ...cleanDraft.mic };
+      }
+    } else if (cleanDraft[key] !== cleanApplied[key]) {
+      patch[key] = cleanDraft[key];
+    }
+  }
+
+  // Si le fournisseur change, toujours embarquer voix + paramètres vocaux dans la même trame
+  if (patch.provider !== undefined) {
+    for (const vf of VOICE_CONFIG_FIELDS) {
+      patch[vf] = cleanDraft[vf];
+    }
+  }
+
+  return patch;
+}
+
+/**
+ * Calcule l'état unique de synchronisation affiché dans l'interface :
+ * - 'offline'         : Hors connexion
+ * - 'sync_error'      : Synchronisation impossible
+ * - 'reconnecting'    : Reconnexion en cours…
+ * - 'updating'        : Mise à jour en cours…
+ * - 'reboot_required' : Redémarrage nécessaire
+ * - 'unsaved'         : Modifications non enregistrées
+ * - 'active_changes'  : Modifications actives (en RAM, aucune sauvegarde NVS existante)
+ * - 'saved'           : Enregistré
  */
 export function computeSyncStatus({
   connected,
@@ -373,25 +460,36 @@ export function computeSyncStatus({
   appliedConfig,
   savedConfig,
   syncUncertain = false,
+  syncPhase = 'idle',
   promptRequiresReboot = false,
 }) {
   if (!connected) {
     return 'offline';
   }
-  if (syncUncertain || !appliedConfig) {
-    return 'sync_needed';
+  if (syncPhase === 'reconnecting') {
+    return 'reconnecting';
+  }
+  if (syncPhase === 'sending' || syncPhase === 'debouncing' || syncPhase === 'recovering') {
+    return 'updating';
+  }
+  if (syncPhase === 'error' || syncUncertain || !appliedConfig) {
+    return 'sync_error';
   }
   if (!configsEqual(draftConfig, appliedConfig)) {
-    return 'pending_changes';
+    return 'unsaved';
   }
   if (savedConfig && configsEqual(appliedConfig, savedConfig)) {
     return promptRequiresReboot ? 'reboot_required' : 'saved';
   }
-  return 'trial_active';
+  if (savedConfig) {
+    return 'unsaved';
+  }
+  return promptRequiresReboot ? 'reboot_required' : 'active_changes';
 }
 
 /**
- * Détermine l'activation des 3 boutons globaux (Essayer, Enregistrer, Restaurer).
+ * Détermine l'activation des boutons globaux (Enregistrer, Restaurer)
+ * ainsi que la raison de désactivation de Restaurer.
  */
 export function computeConfigActionStates({
   connected,
@@ -399,24 +497,36 @@ export function computeConfigActionStates({
   appliedConfig,
   savedConfig,
   syncUncertain = false,
+  syncPhase = 'idle',
 }) {
   if (!connected) {
     return {
-      canTry: false,
       canSave: false,
       canRestore: false,
       hasUnsavedChanges: false,
+      restoreReason: 'Connecte le CoreS3 en USB pour restaurer les réglages enregistrés.',
     };
   }
-  const draftDiffersFromApplied = !appliedConfig || !configsEqual(draftConfig, appliedConfig);
-  const draftDiffersFromSaved = !savedConfig || !configsEqual(draftConfig, savedConfig);
-  const appliedDiffersFromSaved = !savedConfig || !appliedConfig || !configsEqual(appliedConfig, savedConfig);
+  const hasSaved = Boolean(savedConfig);
+  const draftDiffersFromSaved = !hasSaved || !configsEqual(draftConfig, savedConfig);
+  const appliedDiffersFromSaved = !hasSaved || !appliedConfig || !configsEqual(appliedConfig, savedConfig);
+  const isError = syncUncertain || syncPhase === 'error';
+
+  const canSave = Boolean(isError || draftDiffersFromSaved || appliedDiffersFromSaved);
+  const canRestore = Boolean(hasSaved && (isError || draftDiffersFromSaved || appliedDiffersFromSaved));
+
+  let restoreReason = 'Recharge les derniers réglages enregistrés sur le CoreS3.';
+  if (!hasSaved) {
+    restoreReason = 'Aucune configuration enregistrée n’existe encore sur le CoreS3.';
+  } else if (!canRestore) {
+    restoreReason = 'Les réglages actifs correspondent déjà à la dernière sauvegarde.';
+  }
 
   return {
-    canTry: Boolean(syncUncertain || draftDiffersFromApplied),
-    canSave: Boolean(syncUncertain || draftDiffersFromSaved || appliedDiffersFromSaved),
-    canRestore: Boolean(savedConfig && (syncUncertain || draftDiffersFromSaved || appliedDiffersFromSaved)),
-    hasUnsavedChanges: Boolean(savedConfig && (draftDiffersFromSaved || appliedDiffersFromSaved)),
+    canSave,
+    canRestore,
+    hasUnsavedChanges: Boolean(hasSaved && (draftDiffersFromSaved || appliedDiffersFromSaved)),
+    restoreReason,
   };
 }
 

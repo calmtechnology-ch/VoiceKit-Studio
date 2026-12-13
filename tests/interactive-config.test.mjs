@@ -221,12 +221,10 @@ test('v0.2.0 — États matériels réels du panneau live, hors connexion et pri
     appliedConfig: null,
     savedConfig: null,
   });
-  assert.deepEqual(offlineActions, {
-    canTry: false,
-    canSave: false,
-    canRestore: false,
-    hasUnsavedChanges: false,
-  });
+  assert.equal(offlineActions.canSave, false);
+  assert.equal(offlineActions.canRestore, false);
+  assert.equal(offlineActions.hasUnsavedChanges, false);
+  assert.ok(offlineActions.restoreReason.length > 0);
 
   // Lecture vocale en cours -> onde animée réelle + STOP prioritaire
   const speakingState = makeBaseState({
@@ -272,15 +270,17 @@ test('v0.2.0 — Sécurité, absence de simulation et partage strict Simple/Expe
   }
 
   const indexHtml = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
-  assert.match(indexHtml, /id="simple-shell"/);
-  assert.match(indexHtml, /id="expert-shell"/);
-  assert.match(indexHtml, /id="mode-btn-simple"/);
-  assert.match(indexHtml, /id="mode-btn-expert"/);
-  assert.match(indexHtml, /id="simple-btn-try"/);
+  assert.equal(indexHtml.includes('id="expert-shell"'), false, 'Mode Expert supprimé');
+  assert.equal(indexHtml.includes('id="mode-btn-simple"'), false, 'Sélecteur Simple/Expert supprimé');
+  assert.equal(indexHtml.includes('id="mode-btn-expert"'), false, 'Sélecteur Simple/Expert supprimé');
+  assert.equal(indexHtml.includes('id="simple-btn-try"'), false, 'Bouton Essayer supprimé');
+  assert.equal(indexHtml.includes('id="btn-try"'), false, 'Bouton Essayer supprimé');
+  assert.match(indexHtml, /id="btn-firmware"/);
   assert.match(indexHtml, /id="simple-btn-save"/);
   assert.match(indexHtml, /id="simple-btn-restore"/);
+  assert.match(indexHtml, /id="simple-btn-retry"/);
   assert.match(indexHtml, /id="simple-voice-btn"/);
-  assert.match(indexHtml, /v0\.2\.0\.1/);
+  assert.match(indexHtml, /v0\.3\.0/);
   assert.equal(
     indexHtml.includes('id="simple-profile-select"'),
     false,
@@ -310,7 +310,7 @@ test('v0.2.0.1 — Sélection de profil intégrée dans Personnalité, formulati
   const all = pm.getAllProfiles();
   assert.equal(all.length, 6);
 
-  assert.equal(formatProfileSentenceLabel('Oscar'), 'mon assistant personnel Oscar');
+  assert.equal(formatProfileSentenceLabel('Oscar'), 'Oscar, mon assistant personnel');
   assert.equal(formatProfileSentenceLabel('English Teacher'), 'un professeur d’anglais');
   assert.equal(formatProfileSentenceLabel('Traducteur'), 'un traducteur');
   assert.equal(formatProfileSentenceLabel('Assistant scientifique'), 'un assistant scientifique');
@@ -372,7 +372,7 @@ test('v0.2.0.1 — Confirmation et annulation du changement de profil sans perte
   assert.deepEqual(dirtyState.draftConfig, beforeCancel);
   assert.equal(usbCommandsSent, 0);
 
-  // 4. Chargement confirmé connecté : passe en pending_changes (aucune sauvegarde NVS ni apply automatique)
+  // 4. Chargement confirmé connecté : passe en unsaved (aucune sauvegarde NVS automatique)
   const connectedState = makeBaseState({
     connectionState: 'connected',
     draftConfig: cloneConfig(oscar),
@@ -389,9 +389,8 @@ test('v0.2.0.1 — Confirmation et annulation du changement de profil sans perte
       appliedConfig: connectedState.appliedConfig,
       savedConfig: connectedState.savedConfig,
     }),
-    'pending_changes'
+    'unsaved'
   );
-  assert.equal(connectedState.appliedConfig.profileName, 'Oscar', 'Aucune commande apply automatique');
   assert.equal(connectedState.savedConfig.profileName, 'Oscar', 'Aucune sauvegarde NVS automatique');
 });
 

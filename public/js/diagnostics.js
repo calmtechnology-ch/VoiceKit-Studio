@@ -1,12 +1,15 @@
 /**
- * Gestionnaire de diagnostics temps réel et journal horodaté (sans données fictives).
+ * Gestionnaire de diagnostics temps réel, métriques de durée de commandes USB
+ * et journal horodaté (sans données fictives ni secrets).
  */
 
 const MAX_LOG_ENTRIES = 250;
+const MAX_COMMAND_METRICS = 40;
 
 export function createDiagnosticsManager() {
   let latestMetrics = null;
   const logs = [];
+  const commandMetrics = [];
 
   function formatTime(date = new Date()) {
     return date.toTimeString().slice(0, 8);
@@ -25,6 +28,52 @@ export function createDiagnosticsManager() {
       logs.length = MAX_LOG_ENTRIES;
     }
     return entry;
+  }
+
+  function recordCommandMetric({ cmd, durationMs, ok, timedOut = false, late = false, error = '' }) {
+    const entry = {
+      time: formatTime(),
+      cmd: String(cmd || ''),
+      durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
+      ok: Boolean(ok),
+      timedOut: Boolean(timedOut),
+      late: Boolean(late),
+      error: String(error || ''),
+    };
+    commandMetrics.unshift(entry);
+    if (commandMetrics.length > MAX_COMMAND_METRICS) {
+      commandMetrics.length = MAX_COMMAND_METRICS;
+    }
+    return entry;
+  }
+
+  function getCommandMetrics() {
+    return commandMetrics.slice();
+  }
+
+  function getCommandSummary() {
+    if (commandMetrics.length === 0) {
+      return { count: 0, avgMs: 0, maxMs: 0, timeouts: 0, lastApplyMs: null };
+    }
+    let sum = 0;
+    let maxMs = 0;
+    let timeouts = 0;
+    let lastApplyMs = null;
+    for (const m of commandMetrics) {
+      sum += m.durationMs;
+      if (m.durationMs > maxMs) maxMs = m.durationMs;
+      if (m.timedOut) timeouts += 1;
+      if (lastApplyMs === null && m.cmd === 'apply_config') {
+        lastApplyMs = m.durationMs;
+      }
+    }
+    return {
+      count: commandMetrics.length,
+      avgMs: Math.round(sum / commandMetrics.length),
+      maxMs,
+      timeouts,
+      lastApplyMs,
+    };
   }
 
   function setMetrics(metrics) {
@@ -60,11 +109,13 @@ export function createDiagnosticsManager() {
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        application: 'VoiceKit-Studio v0.2.0.1',
+        application: 'VoiceKit-Studio v0.3.0',
         usbConnection: connectionState || 'disconnected',
         deviceInfo: deviceInfo || null,
         activeConfigSummary: safeConfig,
         diagnostics: latestMetrics,
+        commandMetricsSummary: getCommandSummary(),
+        recentCommandMetrics: commandMetrics.slice(0, 20),
         recentLogs: logs.slice(0, 100),
       },
       null,
@@ -74,6 +125,9 @@ export function createDiagnosticsManager() {
 
   return {
     addLog,
+    recordCommandMetric,
+    getCommandMetrics,
+    getCommandSummary,
     setMetrics,
     getMetrics,
     getLogs,

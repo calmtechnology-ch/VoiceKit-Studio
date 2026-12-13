@@ -248,9 +248,9 @@ export function applyProviderSwitch(draftConfig, rawProvider, voiceCatalog = DEF
   }
 
   const notice = voiceAdapted
-    ? `Fournisseur ${formatProviderName(canonical)} sélectionné · Voix adaptée à ${formatVoiceDisplayName(nextConfig.voice)}. Clique sur Essayer ou Enregistrer pour appliquer.`
+    ? `Fournisseur ${formatProviderName(canonical)} sélectionné · Voix adaptée à ${formatVoiceDisplayName(nextConfig.voice)}.`
     : previousProvider !== canonical
-    ? `Fournisseur ${formatProviderName(canonical)} sélectionné. Clique sur Essayer ou Enregistrer pour appliquer.`
+    ? `Fournisseur ${formatProviderName(canonical)} sélectionné.`
     : '';
 
   return {

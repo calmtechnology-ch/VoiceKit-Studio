@@ -1,7 +1,8 @@
 /**
- * Panneau CoreS3 en direct pour le Mode Simple.
+ * Panneau CoreS3 en direct pour VoiceKit Studio v0.3.0.
  * Alimenté exclusivement par l'état réel du matériel (deviceStatus, voicePreviewPhase,
- * getContextualButtonSpec, computeConfigActionStates). Aucune simulation ni temporisation factice.
+ * syncState, getContextualButtonSpec, computeConfigActionStates).
+ * Aucune simulation ni bouton Essayer.
  */
 
 import {
@@ -15,10 +16,25 @@ import { formatProviderName, formatVoiceDisplayName } from './capabilityResolver
 
 const DEVICE_WAVE_HEIGHTS = [7, 14, 25, 12, 31, 40, 20, 11, 30, 18, 9, 16, 7];
 
+function normalizeTutoiement(text) {
+  return String(text || '').replace(/Touchez PARLER pour dialoguer/gi, 'Touche PARLER pour dialoguer');
+}
+
 export function mapRealHardwareState(state) {
   const connected = state.connectionState === 'connected';
   const ds = state.deviceStatus;
   const previewPhase = state.voicePreviewPhase || 'idle';
+
+  if (state.flashingActive) {
+    return {
+      code: 'FLASHING',
+      label: 'Flashage',
+      screenLabel: 'Installation…',
+      summary: 'Installation du firmware en cours sur ton CoreS3. Ne débranche pas le câble USB.',
+      isLiveWave: false,
+      isError: false,
+    };
+  }
 
   if (state.connectionState === 'connecting') {
     return {
@@ -61,7 +77,7 @@ export function mapRealHardwareState(state) {
       code: 'SPEAKING',
       label: 'Réponse',
       screenLabel: 'Réponse',
-      summary: ds.infoLine || 'Ton assistant te répond sur le haut-parleur du CoreS3.',
+      summary: normalizeTutoiement(ds.infoLine) || 'Ton assistant te répond sur le haut-parleur du CoreS3.',
       isLiveWave: true,
       isError: false,
     };
@@ -73,7 +89,7 @@ export function mapRealHardwareState(state) {
         code: 'READY',
         label: 'Prêt',
         screenLabel: 'Prêt',
-        summary: ds.infoLine || 'CoreS3 prêt. Touche PARLER pour commencer.',
+        summary: normalizeTutoiement(ds.infoLine) || 'CoreS3 prêt. Touche PARLER pour dialoguer.',
         isLiveWave: false,
         isError: false,
       };
@@ -102,7 +118,7 @@ export function mapRealHardwareState(state) {
         code: 'RECONNECTING',
         label: 'Reconnexion',
         screenLabel: 'Connexion…',
-        summary: ds.infoLine || 'Connexion réseau ou session IA en cours sur le CoreS3…',
+        summary: normalizeTutoiement(ds.infoLine) || 'Connexion réseau ou session IA en cours sur le CoreS3…',
         isLiveWave: false,
         isError: false,
       };
@@ -111,7 +127,7 @@ export function mapRealHardwareState(state) {
         code: 'ERROR',
         label: 'Erreur',
         screenLabel: 'Erreur',
-        summary: ds.lastError || ds.infoLine || 'Erreur signalée par le CoreS3.',
+        summary: normalizeTutoiement(ds.lastError || ds.infoLine) || 'Erreur signalée par le CoreS3.',
         isLiveWave: false,
         isError: true,
       };
@@ -120,7 +136,7 @@ export function mapRealHardwareState(state) {
         code: 'OFFLINE',
         label: 'Déconnecté',
         screenLabel: ds.stateLabel || 'Hors ligne',
-        summary: ds.infoLine || 'CoreS3 indisponible.',
+        summary: normalizeTutoiement(ds.infoLine) || 'CoreS3 indisponible.',
         isLiveWave: false,
         isError: false,
       };
@@ -139,9 +155,10 @@ export function ensureWaveBars(container, heights = DEVICE_WAVE_HEIGHTS) {
 
 export function renderSimpleLivePanel(state, elements) {
   if (!elements) return;
-  const connected = state.connectionState === 'connected';
+  const connected = state.connectionState === 'connected' && !state.flashingActive;
   const ds = state.deviceStatus;
   const hw = mapRealHardwareState(state);
+  const syncPhase = state.syncState?.phase || 'idle';
 
   const syncStatus = computeSyncStatus({
     connected,
@@ -149,6 +166,7 @@ export function renderSimpleLivePanel(state, elements) {
     appliedConfig: state.appliedConfig,
     savedConfig: state.savedConfig,
     syncUncertain: Boolean(state.syncUncertain),
+    syncPhase,
     promptRequiresReboot: Boolean(state.promptRequiresReboot),
   });
   const syncMeta = CONFIG_STATUS_META[syncStatus] || CONFIG_STATUS_META.offline;
@@ -182,23 +200,27 @@ export function renderSimpleLivePanel(state, elements) {
     elements.mainVoiceBtn.dataset.ctxAction = btnSpec.action || '';
   }
 
-  // Commandes globales de configuration (une seule occurrence : Essayer, Enregistrer, Restaurer)
+  // Commandes globales de configuration : Enregistrer + Restaurer uniquement (aucun bouton Essayer)
   const actions = computeConfigActionStates({
     connected,
     draftConfig: state.draftConfig,
     appliedConfig: state.appliedConfig,
     savedConfig: state.savedConfig,
     syncUncertain: Boolean(state.syncUncertain),
+    syncPhase,
   });
 
-  if (elements.btnTry) {
-    elements.btnTry.disabled = !actions.canTry || Boolean(state.configBusy);
-  }
   if (elements.btnSave) {
     elements.btnSave.disabled = !actions.canSave || Boolean(state.configBusy);
   }
   if (elements.btnRestore) {
     elements.btnRestore.disabled = !actions.canRestore || Boolean(state.configBusy);
+    elements.btnRestore.title = actions.restoreReason;
+  }
+  if (elements.btnRetry) {
+    const showRetry = Boolean(connected && state.syncState?.canRetry);
+    elements.btnRetry.hidden = !showRetry;
+    elements.btnRetry.disabled = !showRetry || Boolean(state.configBusy);
   }
 
   // Message contextuel (alerte / statut discret)

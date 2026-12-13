@@ -1,15 +1,19 @@
 {
   "name": "voicekit-studio",
-  "version": "0.2.0.1",
-  "description": "Application Web locale de configuration et de test d'un assistant vocal VoiceKit sur M5Stack CoreS3 via Web Serial.",
+  "version": "0.3.0",
+  "description": "Application Web locale de flashage, configuration, test et sauvegarde d'un assistant vocal VoiceKit sur M5Stack CoreS3 via Web Serial.",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "firmware:build": "node tools/build-firmware-package.mjs"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "author": "calmtechnology-ch",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "esptool-js": "^0.7.1"
+  }
 }

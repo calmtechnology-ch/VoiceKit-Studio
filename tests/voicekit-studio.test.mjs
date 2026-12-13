@@ -126,55 +126,73 @@ test('Import/Export de profils : rejet des secrets et nettoyage strict', () => {
   assert.equal(validateConfig(imported).valid, true);
 });
 
-test('États de synchronisation et activation des boutons globaux (Essayer / Enregistrer / Restaurer)', () => {
+test('États de synchronisation et activation des boutons globaux (Enregistrer / Restaurer)', () => {
   const base = createDefaultConfig();
   const modified = { ...cloneConfig(base), volume: 75 };
 
-  // 1. Hors connexion (gris) : les 3 boutons sont désactivés
+  // 1. Hors connexion (gris) : Enregistrer et Restaurer désactivés
   assert.equal(
     computeSyncStatus({ connected: false, draftConfig: base, appliedConfig: null, savedConfig: null }),
     'offline'
   );
   assert.equal(CONFIG_STATUS_META.offline.label, 'Hors connexion');
-  assert.deepEqual(
-    computeConfigActionStates({ connected: false, draftConfig: modified, appliedConfig: base, savedConfig: base }),
-    { canTry: false, canSave: false, canRestore: false, hasUnsavedChanges: false }
-  );
+  const offActions = computeConfigActionStates({
+    connected: false,
+    draftConfig: modified,
+    appliedConfig: base,
+    savedConfig: base,
+  });
+  assert.equal(offActions.canSave, false);
+  assert.equal(offActions.canRestore, false);
 
-  // 2. Modifications en attente (orange) : Essayer, Enregistrer et Restaurer actifs
+  // 2. Modifications non enregistrées : Enregistrer et Restaurer actifs
   assert.equal(
     computeSyncStatus({ connected: true, draftConfig: modified, appliedConfig: base, savedConfig: base }),
-    'pending_changes'
+    'unsaved'
   );
-  assert.equal(CONFIG_STATUS_META.pending_changes.label, 'Modifications en attente');
-  assert.deepEqual(
-    computeConfigActionStates({ connected: true, draftConfig: modified, appliedConfig: base, savedConfig: base }),
-    { canTry: true, canSave: true, canRestore: true, hasUnsavedChanges: true }
-  );
+  assert.equal(CONFIG_STATUS_META.unsaved.label, 'Modifications non enregistrées');
+  const unsavedActions = computeConfigActionStates({
+    connected: true,
+    draftConfig: modified,
+    appliedConfig: base,
+    savedConfig: base,
+  });
+  assert.equal(unsavedActions.canSave, true);
+  assert.equal(unsavedActions.canRestore, true);
+  assert.equal(unsavedActions.hasUnsavedChanges, true);
 
-  // 3. Essai en cours (bleu) : Essayer désactivé, Enregistrer et Restaurer actifs
+  // 3. Modifications actives en RAM sans sauvegarde NVS existante : Restaurer désactivé avec explication
   assert.equal(
-    computeSyncStatus({ connected: true, draftConfig: modified, appliedConfig: modified, savedConfig: base }),
-    'trial_active'
+    computeSyncStatus({ connected: true, draftConfig: modified, appliedConfig: modified, savedConfig: null }),
+    'active_changes'
   );
-  assert.equal(CONFIG_STATUS_META.trial_active.label, 'Essai en cours');
-  assert.deepEqual(
-    computeConfigActionStates({ connected: true, draftConfig: modified, appliedConfig: modified, savedConfig: base }),
-    { canTry: false, canSave: true, canRestore: true, hasUnsavedChanges: true }
-  );
+  assert.equal(CONFIG_STATUS_META.active_changes.label, 'Modifications actives');
+  const noSavedActions = computeConfigActionStates({
+    connected: true,
+    draftConfig: modified,
+    appliedConfig: modified,
+    savedConfig: null,
+  });
+  assert.equal(noSavedActions.canSave, true);
+  assert.equal(noSavedActions.canRestore, false);
+  assert.match(noSavedActions.restoreReason, /Aucune configuration enregistrée/i);
 
-  // 4. Configuration enregistrée (vert) : les 3 boutons sont désactivés
+  // 4. Enregistré (vert) : Enregistrer et Restaurer désactivés
   assert.equal(
     computeSyncStatus({ connected: true, draftConfig: base, appliedConfig: base, savedConfig: base }),
     'saved'
   );
-  assert.equal(CONFIG_STATUS_META.saved.label, 'Configuration enregistrée');
-  assert.deepEqual(
-    computeConfigActionStates({ connected: true, draftConfig: base, appliedConfig: base, savedConfig: base }),
-    { canTry: false, canSave: false, canRestore: false, hasUnsavedChanges: false }
-  );
+  assert.equal(CONFIG_STATUS_META.saved.label, 'Enregistré');
+  const savedActions = computeConfigActionStates({
+    connected: true,
+    draftConfig: base,
+    appliedConfig: base,
+    savedConfig: base,
+  });
+  assert.equal(savedActions.canSave, false);
+  assert.equal(savedActions.canRestore, false);
 
-  // 5. Synchronisation nécessaire (rouge)
+  // 5. Synchronisation impossible (rouge)
   assert.equal(
     computeSyncStatus({
       connected: true,
@@ -183,9 +201,9 @@ test('États de synchronisation et activation des boutons globaux (Essayer / Enr
       savedConfig: base,
       syncUncertain: true,
     }),
-    'sync_needed'
+    'sync_error'
   );
-  assert.equal(CONFIG_STATUS_META.sync_needed.label, 'Synchronisation nécessaire');
+  assert.equal(CONFIG_STATUS_META.sync_error.label, 'Synchronisation impossible');
 
   // 6. Redémarrage nécessaire (orange) : préservé même après enregistrement
   assert.equal(
@@ -636,23 +654,16 @@ test('Absence de deuxième bouton STOP et absence de boutons Appliquer redondant
   assert.match(displayUiCpp, /kMainBtnH\s*=\s*70/);
 
   const indexHtml = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
-  assert.equal(indexHtml.includes('cs3-mock-stop'), false, 'Pas de deuxième bouton STOP dans la preview CoreS3');
-  assert.equal(indexHtml.includes('btn-live-talk'), false, 'Pas de commandes redondantes sous la preview CoreS3');
-  assert.equal(indexHtml.includes('btn-live-stop'), false, 'Pas de bouton STOP redondant sous la preview CoreS3');
-  assert.match(indexHtml, /id="btn-try"/);
-  assert.match(indexHtml, /id="btn-save"/);
-  assert.match(indexHtml, /id="btn-restore"/);
-  assert.match(indexHtml, /id="cs3-main-btn"/);
-
-  const uiJs = fs.readFileSync(path.resolve('public/js/ui.js'), 'utf8');
-  assert.equal(uiJs.includes('data-action="apply-config"'), false, 'Aucun bouton Appliquer redondant dans les pages');
-  assert.equal(uiJs.includes('data-action="save-config"'), false, 'Aucun bouton Enregistrer redondant dans les pages');
-  assert.equal(uiJs.includes('data-action="restore-config"'), false, 'Aucun bouton Restaurer redondant dans les pages');
-  assert.equal(uiJs.includes('Appliquer les paramètres vocaux'), false);
-  assert.equal(uiJs.includes('Appliquer le fournisseur sur le CoreS3'), false);
-  assert.equal(uiJs.includes('Appliquer les réglages audio'), false);
-  assert.equal(uiJs.includes('Enregistrer durablement'), false);
-  assert.equal(uiJs.includes('Enregistrer le profil actif sur le CoreS3'), false);
+  assert.equal(indexHtml.includes('cs3-mock-stop'), false, 'Pas de deuxième bouton STOP');
+  assert.equal(indexHtml.includes('btn-live-talk'), false, 'Pas de commandes redondantes');
+  assert.equal(indexHtml.includes('btn-live-stop'), false, 'Pas de bouton STOP redondant');
+  assert.equal(indexHtml.includes('id="btn-try"'), false, 'Bouton Essayer supprimé');
+  assert.equal(indexHtml.includes('id="simple-btn-try"'), false, 'Bouton Essayer supprimé');
+  assert.match(indexHtml, /id="simple-btn-save"/);
+  assert.match(indexHtml, /id="simple-btn-restore"/);
+  assert.match(indexHtml, /id="simple-voice-btn"/);
+  assert.equal(fs.existsSync(path.resolve('public/js/ui.js')), false, 'Ancien module Expert ui.js supprimé');
+  assert.equal(fs.existsSync(path.resolve('public/css/style.css')), false, 'Ancienne feuille Expert style.css supprimée');
 });
 
 test('Essayer sans écriture permanente, Enregistrer directement sans Essayer, et Restaurer', async () => {

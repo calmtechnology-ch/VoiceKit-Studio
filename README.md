@@ -1,21 +1,19 @@
-# VoiceKit-Studio v0.2.0.1 — Simple Mode UX Improvements
+# VoiceKit-Studio v0.3.0 — Unified Studio & Web Flasher
 
-Application Web locale permettant de **configurer, personnaliser, tester et sauvegarder** un assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) directement sur un **M5Stack CoreS3 (ESP32-S3)** connecté en USB via **Web Serial API** — sans modifier le code C++, sans recompiler et sans reflasher à chaque réglage.
+Application Web locale permettant **d'installer le firmware, configurer, personnaliser, tester et sauvegarder** un assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) directement sur un **M5Stack CoreS3 (ESP32-S3)** connecté en USB via **Web Serial API** — depuis une interface unique à phrases interactives, sans modifier le code C++, sans recompiler et sans reflasher à chaque réglage.
 
-Toutes les opérations vocales (synthèse vocale, capture microphone, rejet du silence, conversation IA, diagnostics matériels) sont exécutées **réellement par le CoreS3**. Aucun mode démonstration ni simulation.
+Toutes les opérations vocales (synthèse vocale, capture microphone, rejet du silence, conversation IA, diagnostics matériels) et de flashage (`esptool-js`) sont exécutées **réellement sur le CoreS3**. Aucun mode démonstration ni simulation.
 
 ---
 
 ## Architecture
 
-- **Firmware CoreS3 (`firmware/`)** : C++17 / Arduino / PlatformIO, basé sur `VoiceKit v0.6.7.2` (`VoxCoreVoice` + `VoiceInteractionController` + `VoiceCaptureValidator`), `M5Unified` / `M5GFX` (affichage tactile autonome 320×240 à rotation native `0`), `ArduinoJson v7` et `Preferences` (NVS).
-- **Serveur local (`server.js`)** : Node.js natif (aucune dépendance npm externe, aucun CDN), écoute sur `http://127.0.0.1:3000`.
-- **Interface Web (`public/`)** : HTML5 / CSS / JavaScript vanilla ES Modules proposant deux modes instantanés partageant le même noyau applicatif et la même connexion USB :
-  - **Mode Simple** (par défaut) : configuration par phrases interactives en langage naturel (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`) et panneau CoreS3 en direct.
-  - **Mode Expert** : interface complète 3 zones de la v0.1.0.2 (Navigation, Configuration, CoreS3 en direct).
-- **Profils préconfigurés (`profiles/`)** : 6 profils JSON prêts à l'emploi (Oscar, English Teacher, Traducteur, Assistant scientifique, Conteur, Personnalisé), strictement sans secrets.
+- **Firmware CoreS3 (`firmware/`)** : C++17 / Arduino / PlatformIO (`v0.1.0.2`), basé sur `VoiceKit v0.6.7.2` (`VoxCoreVoice` + `VoiceInteractionController` + `VoiceCaptureValidator`), `M5Unified` / `M5GFX` (affichage tactile autonome 320×240 à rotation native `0`), `ArduinoJson v7` et `Preferences` (NVS).
+- **Serveur local (`server.js`)** : Node.js natif (aucun CDN), écoute sur `http://127.0.0.1:3000`, sert l'interface Web, `/api/profiles` et le bundle local `esptool-js`.
+- **Interface Web unifiée (`public/`)** : HTML5 / CSS / JavaScript vanilla ES Modules avec configuration par phrases interactives (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`), application automatique en RAM (`configSyncController.js`), panneau **CoreS3 en direct** et **flasheur Web intégré** (`⚡ Firmware`, chargement différé).
+- **Profils préconfigurés (`profiles/`)** : 6 profils JSON prêts à l'emploi + gestion complète des profils personnalisés sur ce PC, strictement sans secrets.
 
-Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/INTERACTIVE_CONFIGURATION.md](docs/INTERACTIVE_CONFIGURATION.md), [docs/QUICK_TEST_V0201.md](docs/QUICK_TEST_V0201.md), [docs/V0201_IMPLEMENTATION_REPORT.md](docs/V0201_IMPLEMENTATION_REPORT.md) et [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/INTERACTIVE_CONFIGURATION.md](docs/INTERACTIVE_CONFIGURATION.md), [docs/WEB_FLASHER.md](docs/WEB_FLASHER.md), [docs/FIRMWARE_PACKAGING.md](docs/FIRMWARE_PACKAGING.md), [docs/QUICK_TEST_V030.md](docs/QUICK_TEST_V030.md) et [docs/V030_IMPLEMENTATION_REPORT.md](docs/V030_IMPLEMENTATION_REPORT.md).
 
 ---
 
@@ -66,11 +64,11 @@ Copy-Item firmware\include\secrets.example.h firmware\include\secrets.h
 pio run -d firmware
 ```
 
-### Téléverser sur le CoreS3 (une seule fois)
-Brancher le CoreS3 en USB-C puis exécuter :
+### Préparer un paquet de firmware pour le flasheur Web
 ```powershell
-pio run -d firmware -t upload
+npm run firmware:build
 ```
+Génère un paquet vérifié (manifeste + empreintes SHA-256) dans `firmware-packages/local/` (exclu de Git), utilisable directement depuis le bouton **⚡ Firmware** de l'interface Web sans Python ni PlatformIO lors du flashage.
 
 ---
 
@@ -93,12 +91,13 @@ http://127.0.0.1:3000
 
 ## Utilisation
 
-1. **Connexion USB** : Cliquer sur **« Connecter le CoreS3 »** et sélectionner le port série USB du CoreS3.
-2. **Première conversation** : Vérifier que le Wi-Fi est connecté (pastille verte), puis cliquer sur le bouton principal **« PARLER »** (sur le CoreS3 ou dans l'aperçu en direct à droite), parler, puis cliquer sur **« TERMINER »**. Pendant le traitement ou la réponse, le même bouton passe en **« ANNULER »** ou **« STOP »**.
-3. **Modifier un profil** : Choisir un des 6 profils dans **Profils**, personnaliser la voix, la langue, le volume ou la personnalité, puis cliquer sur **« Essayer »** dans le bandeau supérieur pour tester immédiatement sur le CoreS3 sans modifier les réglages enregistrés.
-4. **Écouter une voix** : Dans **Voix et langue**, choisir une voix et cliquer directement sur **« Écouter sur le CoreS3 »** (ou **« Écouter »** sur une carte de voix) : les paramètres vocaux sont préparés automatiquement avant la lecture, sans perdre vos autres modifications en attente.
-5. **Enregistrer ou Restaurer** : Cliquer sur **« Enregistrer »** pour conserver durablement la configuration sur le CoreS3 après redémarrage, ou sur **« Restaurer »** pour revenir aux derniers réglages enregistrés.
-6. **Utilisation autonome** : Débrancher le câble USB ; le CoreS3 continue de fonctionner de manière autonome sur batterie et Wi-Fi avec le dernier profil enregistré.
+1. **Installer ou mettre à jour le firmware (si besoin)** : Cliquer sur **⚡ Firmware** dans l'en-tête pour flasher un paquet local compatible directement depuis Chrome ou Edge.
+2. **Connexion USB** : Cliquer sur **« Connecter »** et sélectionner le port série USB du CoreS3.
+3. **Première conversation** : Vérifier que le Wi-Fi est connecté (pastille verte), puis cliquer sur **« PARLER »** (sur le CoreS3 ou dans le panneau en direct), parler, puis cliquer sur **« TERMINER »**. Pendant le traitement ou la réponse, le bouton passe en **« ANNULER »** ou **« STOP »**.
+4. **Personnaliser en direct** : Cliquer sur les mots jaune-vert (fournisseur, langue, voix, volume, profil, instructions). Les modifications compatibles sont **appliquées automatiquement en RAM** sur le CoreS3 sans écriture NVS automatique.
+5. **Créer un profil sur ce PC** : Dans **Personnalité**, ouvrir le menu des profils puis cliquer sur **« + Créer un profil »** pour sauvegarder ta configuration localement (sans secrets).
+6. **Enregistrer ou Restaurer** : Cliquer sur **« Enregistrer »** pour conserver durablement la configuration sur le CoreS3 après redémarrage, ou sur **« Restaurer »** pour revenir aux derniers réglages enregistrés.
+7. **Utilisation autonome** : Débrancher le câble USB ; le CoreS3 continue de fonctionner de manière autonome sur batterie et Wi-Fi avec le dernier profil enregistré.
 
 ---
 
@@ -118,13 +117,13 @@ Si Chrome affiche *« Port série occupé »* ou *« Failed to open serial port 
 
 ---
 
-## Limites connues (v0.2.0.1)
+## Limites connues (v0.3.0)
 
-- Firmware CoreS3 inchangé (`v0.1.0.2` / `VoiceKit v0.6.7.2`) : aucun reflashage requis pour passer de v0.1.0.2 ou v0.2.0 à v0.2.0.1.
-- Mode d'interaction actif : **Push-to-Talk à 2 clics** uniquement (les modes conversation continue, maintien du bouton, arrêt automatique après silence et Wake Word sont affichés comme indisponibles dans le sélecteur d'Écoute).
+- Firmware CoreS3 inchangé (`v0.1.0.2` / `VoiceKit v0.6.7.2`) : aucun reflashage requis pour passer de v0.2.0.1 à v0.3.0.
+- Les secrets Wi-Fi et clés API restent compilés dans `firmware/include/secrets.h` : un firmware générique sans secrets nécessite un mécanisme de configuration post-flashage (prévu pour une version ultérieure).
+- Mode d'interaction actif : **Push-to-Talk à 2 clics** uniquement.
 - Les **actions personnalisées** (GPIO, MQTT, domotique) ne sont pas encore supportées par le firmware actuel.
 - Pas de réglage natif du débit de parole (`speakingRate`) ni du gain matériel ES7210 dans l'API publique de VoiceKit v0.6.7.2.
-- Les secrets Wi-Fi et clés API restent exclusivement dans `firmware/include/secrets.h`.
 - Aucun serveur Web embarqué sur l'ESP32.
 
 ---

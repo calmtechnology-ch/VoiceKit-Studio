@@ -1,5 +1,5 @@
 /**
- * Définition déclarative des 7 onglets du Mode Simple de VoiceKit-Studio v0.2.0.1.
+ * Définition déclarative des 7 onglets de VoiceKit Studio v0.3.0.
  * Chaque paramètre est directement relié aux champs réels de StudioConfig et aux
  * capacités exposées par le firmware.
  */
@@ -32,7 +32,7 @@ export const SIMPLE_TABS = Object.freeze([
 
 function truncateForSentence(text, maxLen = 92) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return 'aucune instruction personnalisée';
+  if (!clean) return 'aucune phrase définie';
   if (clean.length <= maxLen) return clean;
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
@@ -157,13 +157,14 @@ export function getSentenceTokensForTab(tabId) {
 
     case 'personality':
       return [
-        { type: 'text', value: 'Je veux que mon assistant soit ' },
+        { type: 'text', value: 'Mon assistant est ' },
         {
           type: 'select',
           field: 'profileSelection',
           label: 'Profil de l’assistant',
-          hint: 'Choisis un profil prêt à l’emploi ou personnalise-le ci-dessous.',
+          hint: 'Choisis un profil prêt à l’emploi ou crée le tien sur ce PC.',
           showCheckmark: true,
+          hasCreateProfileAction: true,
           getValue: (state) => {
             const profiles = state.profilesManager ? state.profilesManager.getAllProfiles() : [];
             const status = getActiveProfileStatus(state.draftConfig, profiles);
@@ -204,20 +205,6 @@ export function getSentenceTokensForTab(tabId) {
           getOptions: () => LENGTH_OPTIONS,
         },
         { type: 'text', value: '.' },
-        { type: 'break' },
-        { type: 'text', value: 'Ses instructions sont :' },
-        { type: 'break' },
-        { type: 'text', value: '« ' },
-        {
-          type: 'textarea',
-          field: 'systemPrompt',
-          label: 'Instructions de l’assistant',
-          hint: 'Décris comment tu veux que ton assistant se comporte.',
-          getMaxLength: (_state, caps) => caps.maxSystemPromptLength,
-          getValue: (state) => state.draftConfig.systemPrompt || '',
-          getDisplay: (state) => truncateForSentence(state.draftConfig.systemPrompt, 110),
-        },
-        { type: 'text', value: ' »' },
       ];
 
     case 'listening':
@@ -402,7 +389,7 @@ export function getSentenceTokensForTab(tabId) {
             { type: 'break' },
             {
               type: 'text',
-              value: 'Branche-le en USB à cet ordinateur puis clique sur Connecter.',
+              value: 'Branche-le en USB à cet ordinateur puis clique sur Connecter, ou clique sur Firmware pour installer VoiceKit.',
             },
           ],
         },
@@ -412,16 +399,8 @@ export function getSentenceTokensForTab(tabId) {
       return [
         {
           type: 'text',
-          value: 'Ouvre les sections ci-dessous pour les réglages détaillés, les diagnostics et les journaux, ou passe au ',
+          value: 'Ouvre les sections ci-dessous pour les réglages techniques, les instructions système complètes, les diagnostics, la mémoire et les journaux.',
         },
-        {
-          type: 'action',
-          action: 'switch-expert',
-          label: 'mode Expert complet',
-          title: 'Ouvrir l’interface Expert complète',
-          disabled: false,
-        },
-        { type: 'text', value: '.' },
       ];
 
     default:
@@ -435,12 +414,13 @@ export function getTabHelpContent(tabId, caps = {}) {
       return {
         title: 'Aide · Conversation',
         summary:
-          'Choisis le service vocal, la langue, la voix et le ton de ton assistant. Clique sur le haut-parleur pour écouter réellement la voix sur le CoreS3.',
+          'Choisis le service vocal, la langue, la voix et le ton de ton assistant. Tes choix sont appliqués automatiquement sur le CoreS3 connecté.',
         more: [
           caps.catalogVerified
             ? 'Les voix affichées proviennent directement de ton CoreS3 connecté.'
             : 'Hors connexion, la liste locale des voix est affichée. Connecte le CoreS3 pour vérifier les services disponibles.',
           'Changer de fournisseur adapte automatiquement la voix si elle n’existe pas chez le nouveau fournisseur, sans toucher à tes autres réglages.',
+          'Clique sur Enregistrer quand tu souhaites conserver durablement ces réglages après redémarrage.',
         ],
       };
 
@@ -448,9 +428,10 @@ export function getTabHelpContent(tabId, caps = {}) {
       return {
         title: 'Aide · Personnalité',
         summary:
-          'Clique sur le profil dans la première phrase pour choisir un assistant prêt à l’emploi, ou adapte librement son ton, la longueur de ses réponses et ses instructions.',
+          'Choisis un profil prêt à l’emploi, crée tes propres profils sur ce PC ou ajuste les instructions personnalisées de ton assistant.',
         more: [
-          'Choisir un profil prépare les réglages localement sans les enregistrer automatiquement : utilise Essayer ou Enregistrer quand tu es prêt.',
+          'Créer un profil sur ce PC sauvegarde une configuration réutilisable dans ton navigateur. Enregistrer conserve les réglages actifs dans la mémoire du CoreS3.',
+          'Les modifications compatibles sont transmises automatiquement en mémoire vive (RAM) sans écraser ta sauvegarde NVS.',
           'Après modification des instructions, enregistre puis redémarre le CoreS3 pour les activer en conversation.',
         ],
       };
@@ -473,6 +454,7 @@ export function getTabHelpContent(tabId, caps = {}) {
         summary:
           'Règle la voix, le volume du haut-parleur et la phrase utilisée pour écouter une voix sur ton CoreS3.',
         more: [
+          'Le volume est appliqué automatiquement sur le CoreS3 dès que tu valides le curseur.',
           'Le bouton « Tester le haut-parleur » joue un bip directement sur le CoreS3 pour vérifier la sortie audio.',
           'Le firmware actuel ne propose pas de réglage de vitesse de parole ni de gain matériel du microphone.',
         ],
@@ -496,6 +478,7 @@ export function getTabHelpContent(tabId, caps = {}) {
         more: [
           'Pour ta sécurité, les clés API et le mot de passe Wi-Fi restent uniquement dans firmware/include/secrets.h sur le CoreS3 et ne sont jamais transmis au navigateur ni enregistrés dans les profils.',
           'Ouvre « Informations techniques » pour consulter la puissance du signal Wi-Fi, les versions et l’état de session.',
+          'Si le firmware VoiceKit n’est pas encore installé sur ton CoreS3, utilise le bouton ⚡ Firmware dans l’en-tête.',
         ],
       };
 
@@ -503,9 +486,9 @@ export function getTabHelpContent(tabId, caps = {}) {
       return {
         title: 'Aide · Avancé',
         summary:
-          'Retrouve ici les réglages techniques, la mémoire du CoreS3, les journaux et l’import/export de profils.',
+          'Retrouve ici les réglages techniques du microphone, le prompt complet transmis au fournisseur, la mémoire du CoreS3, les journaux et l’import/export.',
         more: [
-          'Toutes tes modifications restent partagées entre le mode Simple et le mode Expert sans aucune perte.',
+          'Les diagnostics incluent les métriques temps réel du CoreS3 et les durées mesurées des commandes USB, sans jamais exposer aucun secret.',
         ],
       };
 
