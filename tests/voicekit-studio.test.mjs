@@ -667,9 +667,9 @@ test('Absence de deuxième bouton STOP et absence de boutons Appliquer redondant
   assert.equal(indexHtml.includes('btn-live-stop'), false, 'Pas de bouton STOP redondant');
   assert.equal(indexHtml.includes('id="btn-try"'), false, 'Bouton Essayer supprimé');
   assert.equal(indexHtml.includes('id="simple-btn-try"'), false, 'Bouton Essayer supprimé');
-  assert.match(indexHtml, /id="simple-btn-save"/);
-  assert.match(indexHtml, /id="simple-btn-restore"/);
-  assert.match(indexHtml, /id="simple-voice-btn"/);
+  assert.equal(indexHtml.includes('id="simple-btn-save"'), false, 'Pas de bouton Enregistrer redondant en v0.5.0');
+  assert.equal(indexHtml.includes('id="simple-btn-restore"'), false, 'Pas de bouton Restaurer sur la vue principale en v0.5.0');
+  assert.match(indexHtml, /id="view-studio"/);
   assert.equal(fs.existsSync(path.resolve('public/js/ui.js')), false, 'Ancien module Expert ui.js supprimé');
   assert.equal(fs.existsSync(path.resolve('public/css/style.css')), false, 'Ancienne feuille Expert style.css supprimée');
 });

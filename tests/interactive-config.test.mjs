@@ -275,12 +275,13 @@ test('v0.2.0 — Sécurité, absence de simulation et partage strict Simple/Expe
   assert.equal(indexHtml.includes('id="mode-btn-expert"'), false, 'Sélecteur Simple/Expert supprimé');
   assert.equal(indexHtml.includes('id="simple-btn-try"'), false, 'Bouton Essayer supprimé');
   assert.equal(indexHtml.includes('id="btn-try"'), false, 'Bouton Essayer supprimé');
-  assert.match(indexHtml, /id="btn-firmware"/);
-  assert.match(indexHtml, /id="simple-btn-save"/);
-  assert.match(indexHtml, /id="simple-btn-restore"/);
-  assert.match(indexHtml, /id="simple-btn-retry"/);
-  assert.match(indexHtml, /id="simple-voice-btn"/);
-  assert.match(indexHtml, /v0\.4\.0/);
+  assert.equal(indexHtml.includes('id="simple-btn-save"'), false, 'Bouton Enregistrer supprimé de la vue principale (auto-save v0.5.0)');
+  assert.equal(indexHtml.includes('id="simple-btn-restore"'), false, 'Bouton Restaurer déplacé dans Paramètres avancés (v0.5.0)');
+  assert.match(indexHtml, /id="view-home"/);
+  assert.match(indexHtml, /id="view-setup"/);
+  assert.match(indexHtml, /id="view-studio"/);
+  assert.match(indexHtml, /id="btn-advanced-settings"/);
+  assert.match(indexHtml, /v0\.5\.0/);
   assert.equal(
     indexHtml.includes('id="simple-profile-select"'),
     false,

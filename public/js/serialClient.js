@@ -387,23 +387,29 @@ export function createSerialClient({
 
   async function identifyWithRetry() {
     let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const resp = await sendCommand('hello', undefined, { timeoutMs: defaultTimeoutMs });
         if (resp && resp.ok && resp.data && resp.data.firmware === 'VoiceKit-Studio') {
           return resp.data;
         }
-        lastErr = new Error(
+        const err = new Error(
           resp?.data?.firmware
-            ? `Firmware détecté incompatible : ${resp.data.firmware}. Flashez VoiceKit-Studio.`
+            ? `Firmware détecté incompatible : ${resp.data.firmware}.`
             : 'Firmware VoiceKit-Studio non détecté sur ce port USB.'
         );
-      } catch (err) {
+        err.code = resp?.data?.firmware ? 'INCOMPATIBLE_FIRMWARE' : 'NO_RESPONSE';
         lastErr = err;
-        if (attempt === 0) await delay(300);
+        if (err.code === 'INCOMPATIBLE_FIRMWARE') break;
+      } catch (err) {
+        if (!err.code) err.code = 'NO_RESPONSE';
+        lastErr = err;
+        if (attempt < 2) await delay(350);
       }
     }
-    throw lastErr || new Error('Aucune réponse du CoreS3.');
+    const finalErr = lastErr || new Error('Aucune réponse du CoreS3.');
+    if (!finalErr.code) finalErr.code = 'NO_RESPONSE';
+    throw finalErr;
   }
 
   async function openAndIdentifyPort(selectedPort) {
@@ -416,19 +422,21 @@ export function createSerialClient({
       lineBuffer = '';
       readLoopPromise = startReadLoop(port);
 
-      await delay(140);
-      setConnection('connecting', 'Identification du firmware VoiceKit-Studio…');
+      await delay(160);
+      setConnection('connecting', 'Identification du CoreS3…');
       deviceInfo = await identifyWithRetry();
 
       setConnection('connected', `CoreS3 connecté (v${deviceInfo.version})`);
       return deviceInfo;
     } catch (err) {
-      const msg =
-        err?.name === 'NetworkError' || /open/i.test(String(err?.message))
-          ? 'Port série occupé (fermez le moniteur PlatformIO ou toute autre console série).'
-          : err?.message || 'Échec de connexion USB.';
+      const isBusy = err?.name === 'NetworkError' || /open/i.test(String(err?.message));
+      const msg = isBusy
+        ? 'Port série occupé (fermez les autres applications utilisant le CoreS3).'
+        : err?.message || 'Échec de connexion USB.';
+      const wrapped = new Error(msg);
+      wrapped.code = isBusy ? 'PORT_BUSY' : err?.code || 'NO_RESPONSE';
       await cleanupTransport({ reason: 'error', message: msg });
-      throw new Error(msg);
+      throw wrapped;
     }
   }
 
@@ -436,7 +444,9 @@ export function createSerialClient({
     if (!isSupported()) {
       const msg = 'Web Serial API indisponible. Utilisez Google Chrome ou Microsoft Edge sur PC.';
       setConnection('disconnected', msg);
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.code = 'WEB_SERIAL_UNAVAILABLE';
+      throw err;
     }
 
     if (port) {
@@ -448,9 +458,12 @@ export function createSerialClient({
     try {
       selectedPort = await serialApi.requestPort();
     } catch (err) {
-      const msg = err?.name === 'NotFoundError' ? 'Sélection du port annulée.' : `Erreur port USB : ${err?.message || err}`;
+      const cancelled = err?.name === 'NotFoundError';
+      const msg = cancelled ? 'Sélection du port annulée.' : `Erreur port USB : ${err?.message || err}`;
       setConnection('disconnected', msg);
-      throw new Error(msg);
+      const wrapped = new Error(msg);
+      wrapped.code = cancelled ? 'USER_CANCELLED' : 'PORT_ERROR';
+      throw wrapped;
     }
 
     return openAndIdentifyPort(selectedPort);

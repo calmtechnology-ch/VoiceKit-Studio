@@ -25,9 +25,7 @@ function el(tag, className, text) {
 }
 
 const GUIDED_PHASES = [
-  { id: 'bootloader', label: 'Connexion au CoreS3' },
-  { id: 'identify', label: 'Vérification de compatibilité' },
-  { id: 'prepare', label: 'Préparation du firmware' },
+  { id: 'prepare', label: 'Préparation' },
   { id: 'write', label: 'Installation' },
   { id: 'verify', label: 'Vérification' },
   { id: 'reboot', label: 'Redémarrage' },
@@ -487,8 +485,14 @@ export function createFirmwareDialogController({
     }
 
     if (viewCase.caseId === 'first_install') {
-      body.append(el('p', 'vk-fw-hero-status', 'Installer VoiceKit sur ton CoreS3'));
-      body.append(el('p', 'vk-fw-version-line', 'Branche ton CoreS3 avec un câble USB.'));
+      body.append(el('p', 'vk-fw-hero-status', 'Installer VoiceKit'));
+      body.append(
+        el(
+          'p',
+          'vk-fw-version-line',
+          'Votre CoreS3 doit être préparé avant sa première utilisation avec VoiceKit Studio.'
+        )
+      );
 
       const actionsRow = el('div', 'vk-fw-actions');
       const installBtn = el('button', 'vk-btn-primary', 'Installer VoiceKit');
@@ -563,7 +567,7 @@ export function createFirmwareDialogController({
     const entry = releaseManager.getActiveEntry();
 
     const header = el('div', 'vk-fw-head');
-    header.append(el('h2', 'vk-fw-title', 'Firmware du CoreS3'));
+    header.append(el('h2', 'vk-fw-title', 'Installer VoiceKit'));
     if (!isCriticalWriteActive()) {
       const closeBtn = el('button', 'vk-fw-close', '✕');
       closeBtn.type = 'button';
@@ -682,7 +686,7 @@ export function createFirmwareDialogController({
 
       const actionsRow = el('div', 'vk-fw-actions');
       if (reconnectStatus !== 'connected') {
-        const recBtn = el('button', 'vk-btn-primary', 'Reconnecter le CoreS3');
+        const recBtn = el('button', 'vk-btn-primary', 'Reconnecter mon CoreS3');
         recBtn.type = 'button';
         recBtn.addEventListener('click', async () => {
           reconnectStatus = 'waiting';
@@ -698,20 +702,19 @@ export function createFirmwareDialogController({
           render();
         });
         actionsRow.append(recBtn);
-      } else if (reconnectedDeviceInfo?.setupRequired && typeof onOpenSetupWizard === 'function') {
-        const setupBtn = el('button', 'vk-btn-primary', 'Configurer mon assistant');
-        setupBtn.type = 'button';
-        setupBtn.addEventListener('click', async () => {
-          await close();
-          onOpenSetupWizard();
-        });
-        actionsRow.append(setupBtn);
+      } else {
+        const continueBtn = el('button', 'vk-btn-primary', 'Continuer');
+        continueBtn.type = 'button';
+        continueBtn.addEventListener('click', () => close());
+        actionsRow.append(continueBtn);
       }
 
-      const doneBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Fermer');
-      doneBtn.type = 'button';
-      doneBtn.addEventListener('click', () => close());
-      actionsRow.append(doneBtn);
+      if (reconnectStatus !== 'connected') {
+        const doneBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Fermer');
+        doneBtn.type = 'button';
+        doneBtn.addEventListener('click', () => close());
+        actionsRow.append(doneBtn);
+      }
       body.append(actionsRow);
     }
 

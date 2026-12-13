@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceKit Studio v0.4.0 — M5Stack CoreS3</title>
+  <title>VoiceKit Studio v0.5.0</title>
   <link rel="stylesheet" href="css/simple-mode.css" />
   <link rel="stylesheet" href="css/firmware.css" />
 </head>
@@ -13,81 +13,42 @@
       <div class="vk-brand">
         <div class="vk-wave" id="simple-logo-wave" aria-hidden="true"></div>
         <span><b>VoiceKit</b> Studio</span>
-        <span class="vk-version-tag">v0.4.0</span>
       </div>
 
       <div class="vk-header-right">
-        <button
-          type="button"
-          id="btn-firmware"
-          class="vk-btn-ghost vk-btn-sm vk-btn-firmware"
-          title="Installer ou mettre à jour le firmware VoiceKit sur ton CoreS3"
-        >
-          <svg class="vk-icon-svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-          </svg>
-          <span>Firmware</span>
-          <span id="btn-firmware-dot" class="vk-fw-update-dot" hidden aria-label="Mise à jour disponible"></span>
-        </button>
-
-        <div class="vk-status-group" aria-live="polite">
-          <span id="simple-usb-status" class="vk-status-pill" data-tone="off" title="CoreS3 non connecté">CoreS3</span>
-          <span id="simple-wifi-status" class="vk-status-pill" data-tone="off" title="Connecte le CoreS3 pour lire l'état Wi-Fi">Wi-Fi</span>
+        <div id="header-status-group" class="vk-status-group" aria-live="polite" hidden>
+          <span id="status-usb" class="vk-status-pill" data-tone="off">CoreS3 déconnecté</span>
+          <span id="status-wifi" class="vk-status-pill" data-tone="off">Wi-Fi hors ligne</span>
         </div>
 
-        <button type="button" id="simple-btn-connect" class="vk-btn-primary vk-btn-sm" title="Connecter le CoreS3 en USB">Connecter</button>
+        <button
+          type="button"
+          id="btn-advanced-settings"
+          class="vk-icon-gear-btn"
+          aria-label="Paramètres avancés"
+          title="Paramètres avancés"
+        >
+          <span aria-hidden="true">⚙</span>
+          <span id="btn-advanced-dot" class="vk-fw-update-dot" hidden aria-label="Mise à jour disponible"></span>
+        </button>
       </div>
     </header>
 
-    <nav id="simple-tabs" class="vk-tabs" aria-label="Réglages de l'assistant"></nav>
+    <div id="vk-toast" class="vk-toast" role="status" aria-live="polite" hidden></div>
 
-    <div class="vk-phrase-head">
-      <h2 class="vk-eyebrow">Clique sur les mots en couleur</h2>
-      <button type="button" id="simple-help-btn" class="vk-info-btn" aria-label="Aide sur cet onglet" title="Aide sur cet onglet">ⓘ</button>
-    </div>
-    <div id="simple-phrase" class="vk-phrase"></div>
-    <div id="simple-tab-extras" class="vk-tab-extras"></div>
-
-    <section class="vk-live-panel" aria-label="CoreS3 en direct">
-      <article class="vk-live-left">
-        <div class="vk-live-head">
-          <h2 class="vk-eyebrow">CoreS3 en direct</h2>
-          <span id="simple-live-state" class="vk-pill-badge">Déconnecté</span>
-          <span id="simple-sync-badge" class="vk-pill-badge" data-sync="offline">Hors connexion</span>
-        </div>
-
-        <div id="simple-summary" class="vk-summary" aria-live="polite">
-          CoreS3 déconnecté. Prépare tes réglages localement ou connecte le CoreS3 en USB.
-        </div>
-
-        <div class="vk-action-row">
-          <button type="button" id="simple-voice-btn" class="vk-voice-btn" data-tone="disabled" disabled>INDISPONIBLE</button>
-          <span class="vk-action-divider" aria-hidden="true"></span>
-          <button type="button" id="simple-btn-save" class="vk-btn-primary" title="Conserve durablement les réglages sur le CoreS3 après redémarrage." disabled>Enregistrer</button>
-          <button type="button" id="simple-btn-restore" class="vk-btn-ghost" title="Recharge les derniers réglages enregistrés sur le CoreS3." disabled>Restaurer</button>
-          <button type="button" id="simple-btn-retry" class="vk-btn-ghost vk-btn-retry" title="Réessayer la synchronisation avec le CoreS3." hidden>Réessayer</button>
-        </div>
-
-        <small id="simple-info" class="vk-info" role="status"></small>
-      </article>
-
-      <button type="button" id="simple-device" class="vk-device is-offline" aria-label="CoreS3 · Hors ligne" disabled>
-        <small id="simple-device-mode">Gemini · Hors ligne</small>
-        <span class="vk-wave" id="simple-device-wave" aria-hidden="true"></span>
-        <strong id="simple-device-screen" class="vk-device-screen" aria-live="polite">Hors ligne</strong>
-        <span class="vk-device-meter" aria-hidden="true"><span id="simple-device-meter" class="vk-device-meter-bar"></span></span>
-      </button>
-    </section>
+    <section id="view-home" class="vk-view vk-view-home" aria-label="Accueil"></section>
+    <section id="view-setup" class="vk-view vk-view-setup" aria-label="Configuration" hidden></section>
+    <section id="view-studio" class="vk-view vk-view-studio" aria-label="Studio" hidden></section>
 
     <footer class="vk-footer">
-      <span>VoiceKit Studio v0.4.0 — CalmTechnology</span>
+      <span>VoiceKit Studio v0.5.0 — CalmTechnology</span>
     </footer>
   </main>
 
   <dialog id="simple-field-dialog" class="vk-dialog"></dialog>
+  <dialog id="advanced-settings-dialog" class="vk-dialog vk-adv-dialog"></dialog>
   <dialog id="firmware-dialog" class="vk-dialog vk-firmware-dialog"></dialog>
   <dialog id="sync-conflict-dialog" class="vk-dialog vk-sync-dialog"></dialog>
-  <dialog id="setup-wizard-dialog" class="vk-dialog vk-wizard-dialog"></dialog>
 
   <input type="file" id="hidden-import-input" accept=".json,application/json" hidden />
   <script type="module" src="js/app.js"></script>

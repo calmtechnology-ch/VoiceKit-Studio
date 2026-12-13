@@ -1,19 +1,21 @@
 /**
- * Contrôleur principal unifié de VoiceKit Studio v0.4.0 — Easy Installation & Configuration.
- * - Interface unique à phrases interactives
- * - Synchronisation intelligente centrée CoreS3 + comparaison visuelle uniquement en cas de vrai conflit
- * - Assistant de première configuration (5 étapes) + configuration Wi-Fi / clés API via Web Serial
- * - Fenêtre Firmware simplifiée avec détection automatique du paquet générique
- * - Application automatique en RAM via configSyncController (jamais d'écriture NVS implicite)
+ * Contrôleur principal — VoiceKit Studio v0.5.0 « Simplicité ».
+ *
+ * - 3 vues automatiques déterminées par l'état réel du CoreS3 : Accueil, Configuration, Studio
+ * - Détection automatique (CAS A à CAS E) sans flashage automatique ni faux négatif sur silence série
+ * - Sauvegarde automatique temporisée (~2 s) après confirmation réelle du CoreS3
+ * - Paramètres avancés regroupés sous ⚙
+ * - Zéro mode démonstration, zéro simulation, zéro secret dans le navigateur
  */
 
 import {
   DEFAULT_VOICE_CATALOG,
   RECOMMENDED_MIC_CONFIG,
   cloneConfig,
-  computeConfigActionStates,
   createDefaultConfig,
   getContextualButtonSpec,
+  getDefaultVoiceForProvider,
+  isVoiceCompatible,
   normalizeProvider,
   stripSecretsAndUnknownFields,
   validateConfig,
@@ -25,17 +27,9 @@ import { createFirmwareReleaseManager } from './firmware/firmwareReleaseManager.
 import { createSerialPortCoordinator } from './firmware/serialPortCoordinator.js';
 import { createProfilesManager } from './profiles.js';
 import { createSerialClient } from './serialClient.js';
-import {
-  mapProviderErrorToFrench,
-  mapWifiErrorToFrench,
-  shouldAutoOpenSetupWizard,
-} from './setup/setupState.js';
-import { createSetupWizard } from './setup/setupWizard.js';
-import {
-  applyNormalSilenceFiltering,
-  buildDraftFromProfile,
-} from './simple/profileHelper.js';
-import { createSimpleView } from './simple/simpleView.js';
+import { createFieldEditor } from './simple/fieldEditor.js';
+import { ensureWaveBars } from './simple/livePanel.js';
+import { buildDraftFromProfile } from './simple/profileHelper.js';
 import { getChangedFieldKeys } from './sync/configComparison.js';
 import { createConfigConflictDialog } from './sync/configConflictDialog.js';
 import {
@@ -43,34 +37,48 @@ import {
   mergeLocalChangesOntoRemote,
   pruneRevertedModifiedFields,
 } from './sync/configMerge.js';
+import { createAdvancedSettingsDialog } from './views/advancedSettingsDialog.js';
+import { createHomeView } from './views/homeView.js';
+import { createSetupView } from './views/setupView.js';
+import { createStudioView } from './views/studioView.js';
+import {
+  APP_VIEWS,
+  classifyConnectionError,
+  evaluateSetupProgress,
+  resolveAppView,
+} from './views/viewRouter.js';
 import { createVoicePreviewController } from './voicePreview.js';
 
 const DEFAULT_TEST_PHRASE =
-  "Bonjour, je suis ton assistant vocal. Comment puis-je t'aider aujourd'hui ?";
+  "Bonjour, je suis votre assistant vocal. Comment puis-je vous aider aujourd'hui ?";
+const LOGO_WAVE_HEIGHTS = [10, 20, 30, 16, 24, 10];
 
 const initialDefaultConfig = createDefaultConfig();
 
 const state = {
-  simpleTab: 'conversation',
-  simpleNotice: '',
-  simpleNoticeTone: 'info',
+  webSerialSupported: true,
+  connectionState: 'disconnected',
+  connectionError: null,
+  flashingActive: false,
+  firmwareUpdateAvailable: false,
+  setupJustCompleted: false,
+
+  deviceInfo: null,
+  capabilities: null,
+  setupStatus: null,
+  deviceStatus: null,
+
+  wifiScanResults: [],
+  wifiScanning: false,
+  wifiTesting: false,
+  providerTesting: null,
+
   initialConfig: cloneConfig(initialDefaultConfig),
   lastSyncedConfig: null,
   lastDeviceId: null,
   userModifiedFields: new Set(),
   conflictSuspended: false,
-  connectionState: 'disconnected',
-  flashingActive: false,
-  firmwareUpdateAvailable: false,
-  deviceInfo: null,
-  capabilities: null,
-  setupStatus: null,
-  deviceStatus: null,
-  wifiScanResults: [],
-  wifiScanning: false,
-  wifiTesting: false,
-  providerTesting: null,
-  providerTestStatus: {},
+
   draftConfig: cloneConfig(initialDefaultConfig),
   appliedConfig: null,
   savedConfig: null,
@@ -82,9 +90,11 @@ const state = {
     canRetry: false,
     inFlight: false,
     deferredPending: false,
+    autoSavePhase: 'idle',
+    autoSaveError: '',
+    saveInFlight: false,
   },
   promptRequiresReboot: false,
-  configBusy: false,
   voicePreviewPhase: 'idle',
   voiceCatalog: cloneConfig(DEFAULT_VOICE_CATALOG),
   logFilter: 'all',
@@ -93,14 +103,16 @@ const state = {
   profilesManager: createProfilesManager(),
 };
 
-let noticeTimer = null;
-let simpleView = null;
+let toastTimer = null;
+let homeView = null;
+let setupView = null;
+let studioView = null;
+let advancedDialog = null;
+let fieldEditor = null;
 let firmwareDialogController = null;
 let conflictDialog = null;
-let setupWizard = null;
 const releaseChecker = createFirmwareReleaseManager();
 
-// Promesses en attente des résultats asynchrones USB (scan Wi-Fi, test Wi-Fi, test IA)
 let pendingWifiScanResolve = null;
 let pendingWifiTestResolve = null;
 let pendingProviderTestResolve = null;
@@ -118,35 +130,87 @@ function recordUserModification(prevConfig, nextConfig) {
   }
 }
 
-function showNotice(type, message, durationMs = 4500) {
-  state.simpleNotice = message || '';
-  state.simpleNoticeTone = type || 'info';
-  if (noticeTimer) {
-    clearTimeout(noticeTimer);
-    noticeTimer = null;
+function showToast(tone, message, durationMs = 4000) {
+  const toastEl = document.getElementById('vk-toast');
+  if (!toastEl) return;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
   }
-  renderChromeAll();
-
-  // Les messages temporaires disparaissent automatiquement ; les erreurs importantes (durationMs === 0) restent visibles
-  if (message && durationMs > 0) {
-    noticeTimer = setTimeout(() => {
-      if (state.simpleNotice === message) {
-        state.simpleNotice = '';
-        renderChromeAll();
-      }
+  if (!message) {
+    toastEl.hidden = true;
+    toastEl.textContent = '';
+    return;
+  }
+  toastEl.textContent = message;
+  toastEl.dataset.tone = tone || 'info';
+  toastEl.hidden = false;
+  if (durationMs > 0) {
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
     }, durationMs);
   }
 }
 
-function renderAll() {
-  if (simpleView) {
-    simpleView.render(state);
+function renderHeader(route) {
+  const logoWave = document.getElementById('simple-logo-wave');
+  ensureWaveBars(logoWave, LOGO_WAVE_HEIGHTS);
+
+  const connected = state.connectionState === 'connected';
+  const statusGroup = document.getElementById('header-status-group');
+  if (statusGroup) {
+    statusGroup.hidden = !connected;
+  }
+
+  const usbEl = document.getElementById('status-usb');
+  if (usbEl && connected) {
+    usbEl.textContent = 'CoreS3 connecté';
+    usbEl.dataset.tone = 'good';
+  }
+
+  const wifiEl = document.getElementById('status-wifi');
+  if (wifiEl && connected) {
+    const wifiOk = Boolean(state.deviceStatus?.wifiConnected);
+    wifiEl.textContent = wifiOk ? 'Wi-Fi connecté' : 'Wi-Fi hors ligne';
+    wifiEl.dataset.tone = wifiOk ? 'good' : 'warn';
+  }
+
+  const dotEl = document.getElementById('btn-advanced-dot');
+  if (dotEl) {
+    dotEl.hidden = !state.firmwareUpdateAvailable;
   }
 }
 
-function renderChromeAll() {
-  if (simpleView) {
-    simpleView.renderChromeOnly(state);
+function renderAll() {
+  const route = resolveAppView(state);
+  renderHeader(route);
+
+  const homeEl = document.getElementById('view-home');
+  const setupEl = document.getElementById('view-setup');
+  const studioEl = document.getElementById('view-studio');
+
+  if (homeEl) homeEl.hidden = route.view !== APP_VIEWS.HOME;
+  if (setupEl) setupEl.hidden = route.view !== APP_VIEWS.CONFIG;
+  if (studioEl) studioEl.hidden = route.view !== APP_VIEWS.STUDIO;
+
+  if (route.view === APP_VIEWS.HOME && homeView) {
+    homeView.render(state, route);
+  } else if (route.view === APP_VIEWS.CONFIG && setupView) {
+    setupView.render(state, route);
+  } else if (route.view === APP_VIEWS.STUDIO && studioView) {
+    studioView.render(state, route);
+  }
+
+  if (advancedDialog) {
+    advancedDialog.refresh();
+  }
+}
+
+function renderLiveOnly() {
+  const route = resolveAppView(state);
+  renderHeader(route);
+  if (route.view === APP_VIEWS.STUDIO && studioView) {
+    studioView.renderLiveState(state);
   }
 }
 
@@ -162,19 +226,22 @@ const serial = createSerialClient({
     state.connectionState = connectionState;
     state.deviceInfo = deviceInfo;
     if (connectionState === 'connected') {
+      state.connectionError = null;
       if (portCoordinator.canUseStudio()) {
         portCoordinator.markStudioConnected();
       }
     } else if (connectionState === 'disconnected') {
       portCoordinator.markStudioDisconnected();
+      const hadUnsaved =
+        state.syncState?.autoSavePhase === 'modifying' || state.syncState?.autoSavePhase === 'saving';
       state.deviceStatus = null;
       state.setupStatus = null;
       state.appliedConfig = null;
       state.savedConfig = null;
+      state.setupJustCompleted = false;
       state.syncUncertain = false;
       state.conflictSuspended = false;
       state.promptRequiresReboot = false;
-      state.configBusy = false;
       state.wifiScanning = false;
       state.wifiTesting = false;
       state.providerTesting = null;
@@ -192,6 +259,14 @@ const serial = createSerialClient({
       }
       configSync.resetOnDisconnect();
       voicePreview.cancel('CoreS3 déconnecté.');
+      if (setupView) setupView.resetTransientForms();
+      if (hadUnsaved) {
+        showToast(
+          'warning',
+          'Votre CoreS3 a été déconnecté avant la fin de l’enregistrement. Vos modifications sont conservées pour la reconnexion.',
+          7000
+        );
+      }
     }
     state.diagnosticsManager.addLog(
       connectionState === 'connected' ? 'info' : 'warn',
@@ -202,16 +277,9 @@ const serial = createSerialClient({
   },
   onCommandMetric: (metric) => {
     state.diagnosticsManager.recordCommandMetric(metric);
-    if (state.simpleTab === 'advanced') {
-      renderAll();
-    }
   },
   onLateResponse: (info) => {
-    state.diagnosticsManager.addLog(
-      'info',
-      'Sync',
-      `Réponse tardive reçue pour ${info.cmd} (${info.durationMs} ms).`
-    );
+    state.diagnosticsManager.addLog('info', 'Sync', `Réponse tardive reçue pour ${info.cmd} (${info.durationMs} ms).`);
     configSync.notifyLateResponse(info);
   },
   onEvent: (ev, data) => {
@@ -223,10 +291,7 @@ const serial = createSerialClient({
           ...data,
           ...(normalizedProv ? { provider: normalizedProv } : {}),
         };
-        renderChromeAll();
-        if (state.simpleTab === 'audio' || state.simpleTab === 'connection' || state.simpleTab === 'listening') {
-          renderAll();
-        }
+        renderLiveOnly();
         break;
       }
       case 'wifi_changed':
@@ -250,11 +315,6 @@ const serial = createSerialClient({
           model: data.model || state.deviceStatus?.model,
           sessionState: data.sessionState || state.deviceStatus?.sessionState,
         };
-        state.diagnosticsManager.addLog(
-          'info',
-          'Session',
-          `${normalizedProv || data.provider || ''} : ${data.sessionState || ''}`
-        );
         renderAll();
         break;
       }
@@ -266,55 +326,36 @@ const serial = createSerialClient({
           if (data.language) state.appliedConfig.language = data.language;
         }
         state.syncUncertain = false;
-        state.diagnosticsManager.addLog(
-          'info',
-          'Config',
-          `Profil appliqué (${normalizedProv || data.provider} / ${data.voice}).`
-        );
-        if (state.voicePreviewPhase === 'idle') {
-          showNotice('success', `Configuration active sur le CoreS3 (${data.voice}).`, 3500);
+        renderLiveOnly();
+        break;
+      }
+      case 'config_saved':
+        state.diagnosticsManager.addLog('info', 'Config', `Configuration enregistrée (${data.bytes} o).`);
+        renderLiveOnly();
+        break;
+      case 'audio_started':
+      case 'audio_finished':
+      case 'capture_started':
+      case 'capture_finished':
+        renderLiveOnly();
+        break;
+      case 'diagnostics':
+        state.diagnosticsManager.setMetrics(data);
+        if (advancedDialog) advancedDialog.refresh();
+        break;
+      case 'error':
+        state.diagnosticsManager.addLog('error', data.code || 'CoreS3', data.message || 'Erreur inconnue.');
+        renderAll();
+        break;
+      case 'setup_changed': {
+        const prevAuth = Boolean(state.setupStatus?.usbSetupAuthorized);
+        state.setupStatus = { ...(state.setupStatus || {}), ...data };
+        if (!prevAuth && state.setupStatus.usbSetupAuthorized && setupView) {
+          setupView.handleUsbAuthorizedResume();
         }
         renderAll();
         break;
       }
-      case 'config_saved':
-        state.diagnosticsManager.addLog('info', 'Config', `Profil « ${data.profileName} » enregistré (${data.bytes} o).`);
-        renderAll();
-        break;
-      case 'audio_started':
-        state.diagnosticsManager.addLog('info', 'Audio', 'Lecture audio démarrée sur le CoreS3.');
-        renderChromeAll();
-        break;
-      case 'audio_finished':
-        state.diagnosticsManager.addLog('info', 'Audio', 'Lecture audio terminée.');
-        renderChromeAll();
-        break;
-      case 'capture_started':
-        state.diagnosticsManager.addLog('info', 'Micro', 'Capture microphone démarrée (Push-to-Talk).');
-        renderChromeAll();
-        break;
-      case 'capture_finished':
-        state.diagnosticsManager.addLog(
-          data.accepted ? 'info' : 'warn',
-          'Micro',
-          data.accepted ? 'Capture validée et transmise à l’IA.' : `Silence rejeté localement (${data.reason}).`
-        );
-        renderChromeAll();
-        break;
-      case 'diagnostics':
-        state.diagnosticsManager.setMetrics(data);
-        if (state.simpleTab === 'advanced') renderAll();
-        break;
-      case 'error':
-        state.diagnosticsManager.addLog('error', data.code || 'CoreS3', data.message || 'Erreur inconnue.');
-        showNotice('error', data.message || 'Erreur signalée par le CoreS3.', 0);
-        renderAll();
-        break;
-      case 'setup_changed':
-        state.setupStatus = { ...(state.setupStatus || {}), ...data };
-        if (setupWizard) setupWizard.refreshRender();
-        if (state.simpleTab === 'connection') renderAll();
-        break;
       case 'wifi_scan_result':
         state.wifiScanning = false;
         if (data.ok && Array.isArray(data.networks)) {
@@ -338,11 +379,6 @@ const serial = createSerialClient({
         break;
       case 'provider_test_result':
         state.providerTesting = null;
-        if (data.provider) {
-          state.providerTestStatus[data.provider] = data.ok
-            ? '✓ Service disponible'
-            : mapProviderErrorToFrench(data.code, data.message);
-        }
         if (pendingProviderTestResolve) {
           const r = pendingProviderTestResolve;
           pendingProviderTestResolve = null;
@@ -350,9 +386,6 @@ const serial = createSerialClient({
         }
         renderAll();
         break;
-    }
-    if (setupWizard && ev === 'status_changed') {
-      setupWizard.refreshRender();
     }
     configSync.notifyDeviceEvent(ev, data);
     voicePreview.notifyEvent(ev, data);
@@ -362,13 +395,7 @@ const serial = createSerialClient({
       state.diagnosticsManager.addLog('error', 'FW', line);
     } else if (line.includes('WARN') || line.includes('Refuse')) {
       state.diagnosticsManager.addLog('warn', 'FW', line);
-    } else if (
-      line.startsWith('[CONFIG]') ||
-      line.startsWith('[VOICE]') ||
-      line.startsWith('[KEYS]') ||
-      line.startsWith('[SESSION]') ||
-      line.startsWith('[TTS]')
-    ) {
+    } else if (/^\[(CONFIG|VOICE|KEYS|SESSION|TTS)\]/.test(line)) {
       state.diagnosticsManager.addLog('info', 'FW', line);
     }
   },
@@ -377,17 +404,25 @@ const serial = createSerialClient({
 const configSync = createConfigSyncController({
   serial,
   getState: () => state,
+  autoSaveEnabled: true,
+  autoSaveDelayMs: 2000,
   onSyncStateChange: (nextSyncState) => {
     state.syncState = nextSyncState;
     state.syncUncertain = nextSyncState.phase === 'error';
-    renderChromeAll();
+    renderLiveOnly();
   },
   onAppliedConfig: (activeCfg) => {
     state.appliedConfig = activeCfg;
-    state.lastSyncedConfig = cloneConfig(activeCfg);
+    state.syncUncertain = false;
+    renderLiveOnly();
+  },
+  onSavedConfig: (savedCfg) => {
+    state.savedConfig = cloneConfig(savedCfg);
+    state.appliedConfig = cloneConfig(savedCfg);
+    state.lastSyncedConfig = cloneConfig(savedCfg);
     state.userModifiedFields.clear();
     state.syncUncertain = false;
-    renderAll();
+    renderLiveOnly();
   },
   onDeviceStatus: (ds) => {
     const normalizedProv = normalizeProvider(ds?.provider);
@@ -400,7 +435,11 @@ const configSync = createConfigSyncController({
   onPromptRequiresReboot: (flag) => {
     state.promptRequiresReboot = Boolean(flag);
   },
-  onNotice: (type, msg, durationMs) => showNotice(type, msg, durationMs),
+  onNotice: (type, msg, durationMs) => {
+    if (type === 'error' || type === 'warning') {
+      showToast(type, msg, durationMs);
+    }
+  },
   onLog: (level, source, msg) => state.diagnosticsManager.addLog(level, source, msg),
 });
 
@@ -410,20 +449,17 @@ const voicePreview = createVoicePreviewController({
   onAppliedConfig: (activeCfg) => {
     state.appliedConfig = activeCfg;
     state.syncUncertain = false;
-    renderChromeAll();
+    renderLiveOnly();
   },
   onPhaseChange: (nextPhase) => {
-    const prevPhase = state.voicePreviewPhase;
     state.voicePreviewPhase = nextPhase;
-    if (prevPhase === 'speaking' && nextPhase === 'idle') {
-      showNotice('info', 'Lecture vocale terminée sur le CoreS3.', 3500);
-    }
-    renderChromeAll();
-    if (state.simpleTab === 'conversation' || state.simpleTab === 'audio') {
-      renderAll();
+    renderLiveOnly();
+  },
+  onAlert: (type, message, durationMs) => {
+    if (type === 'error' || type === 'warning') {
+      showToast(type, message, type === 'error' ? 6000 : durationMs);
     }
   },
-  onAlert: (type, message, durationMs) => showNotice(type, message, type === 'error' ? 0 : durationMs),
 });
 
 async function checkFirmwareUpdateInBackground() {
@@ -433,17 +469,14 @@ async function checkFirmwareUpdateInBackground() {
     const availVer = res?.entry?.manifest?.firmwareVersion;
     if (installedVer && availVer) {
       state.firmwareUpdateAvailable = compareVersions(installedVer, availVer) === -1;
-      if (state.firmwareUpdateAvailable) {
-        showNotice('info', `Une mise à jour compatible (v${availVer}) est disponible dans Firmware.`, 6000);
-      }
-      renderChromeAll();
+      renderHeader(resolveAppView(state));
     }
   } catch {
-    // Discret : aucune erreur bloquante si la vérification échoue
+    // Discret
   }
 }
 
-async function syncFromDevice({ autoOpenWizard = true } = {}) {
+async function syncFromDevice() {
   const [capsResp, statusResp, cfgResp, voicesResp, diagResp] = await Promise.all([
     serial.getCapabilities(),
     serial.getStatus(),
@@ -483,11 +516,16 @@ async function syncFromDevice({ autoOpenWizard = true } = {}) {
   if (cfgResp?.ok && cfgResp.data?.active) {
     const remoteActive = stripSecretsAndUnknownFields(cfgResp.data.active);
     state.appliedConfig = remoteActive;
-    state.savedConfig = cfgResp.data.saved ? stripSecretsAndUnknownFields(cfgResp.data.saved) : null;
+    state.savedConfig = cfgResp.data.saved ? stripSecretsAndUnknownFields(cfgResp.data.saved) : cloneConfig(remoteActive);
     state.syncUncertain = false;
 
     const currentDeviceId = state.deviceInfo?.deviceId || null;
-    const setupRequired = shouldAutoOpenSetupWizard(state.setupStatus, state.capabilities);
+    const progress = evaluateSetupProgress({
+      setupStatus: state.setupStatus,
+      deviceStatus: state.deviceStatus,
+      capabilities: state.capabilities,
+    });
+    const setupRequired = !progress.isConfigComplete;
 
     const decision = evaluateConnectionSyncDecision({
       draftConfig: state.draftConfig,
@@ -499,19 +537,6 @@ async function syncFromDevice({ autoOpenWizard = true } = {}) {
       userModifiedFields: state.userModifiedFields,
       setupRequired,
     });
-
-    if (decision.action === 'open_setup_wizard') {
-      state.draftConfig = cloneConfig(remoteActive);
-      state.lastSyncedConfig = cloneConfig(remoteActive);
-      state.lastDeviceId = currentDeviceId;
-      state.userModifiedFields.clear();
-      state.conflictSuspended = false;
-      renderAll();
-      if (autoOpenWizard && setupWizard) {
-        setupWizard.open({ resuming: false });
-      }
-      return;
-    }
 
     if (decision.action === 'prompt_conflict' && conflictDialog) {
       state.conflictSuspended = true;
@@ -525,7 +550,6 @@ async function syncFromDevice({ autoOpenWizard = true } = {}) {
           state.lastDeviceId = currentDeviceId;
           state.userModifiedFields.clear();
           state.conflictSuspended = false;
-          showNotice('success', 'Réglages du CoreS3 chargés sur le PC.', 3500);
           renderAll();
         },
         onUsePc: () => {
@@ -544,18 +568,13 @@ async function syncFromDevice({ autoOpenWizard = true } = {}) {
         },
         onCancel: () => {
           state.conflictSuspended = true;
-          showNotice(
-            'info',
-            'Synchronisation automatique mise en pause. Tes réglages du PC et ceux du CoreS3 ont été conservés.',
-            5000
-          );
           renderAll();
         },
       });
       return;
     }
 
-    // CAS 1, CAS 2, CAS 4 : chargement automatique sans aucune fenêtre
+    // Comportement par défaut : lire et afficher directement les réglages du CoreS3
     state.draftConfig = cloneConfig(remoteActive);
     state.lastSyncedConfig = cloneConfig(remoteActive);
     state.lastDeviceId = currentDeviceId;
@@ -567,159 +586,33 @@ async function syncFromDevice({ autoOpenWizard = true } = {}) {
   renderAll();
 }
 
-async function handleConnectToggle() {
+async function handleConnect() {
   if (!portCoordinator.canUseStudio()) {
-    showNotice('warning', 'Port USB occupé par l’installation du firmware.', 4000);
+    showToast('warning', 'Le CoreS3 est en cours de préparation.', 4000);
     return;
   }
-  if (state.connectionState === 'connected') {
-    configSync.cancelPending();
-    await serial.disconnect();
-    showNotice('info', 'CoreS3 déconnecté.', 3500);
-    return;
-  }
+  state.connectionError = null;
+  renderAll();
   try {
     await serial.connect();
     await syncFromDevice();
-    showNotice('success', 'CoreS3 connecté et configuration synchronisée.', 4000);
   } catch (err) {
-    showNotice('error', err.message, 0);
-  }
-}
-
-async function handleSaveConfig() {
-  const check = validateConfig(state.draftConfig, state.voiceCatalog);
-  if (!check.valid) {
-    showNotice('error', check.errors.join(' '), 0);
-    return false;
-  }
-  configSync.cancelPending();
-  state.configBusy = true;
-  renderChromeAll();
-  try {
-    const resp = await serial.saveConfig(state.draftConfig);
-    if (!resp.ok || !resp.data?.persisted) {
-      showNotice('error', resp.message || "Échec de l'enregistrement sur le CoreS3.", 0);
-      return false;
-    }
-    state.syncUncertain = false;
-    state.conflictSuspended = false;
-    state.savedConfig = stripSecretsAndUnknownFields(resp.data.saved);
-    state.appliedConfig = cloneConfig(state.savedConfig);
-    state.draftConfig = cloneConfig(state.savedConfig);
-    state.lastSyncedConfig = cloneConfig(state.savedConfig);
-    state.userModifiedFields.clear();
-    if (resp.data?.promptRequiresReboot) {
-      state.promptRequiresReboot = true;
-    }
-    if (state.promptRequiresReboot) {
-      showNotice(
-        'warning',
-        "Configuration enregistrée sur le CoreS3. Redémarre l'appareil pour activer les nouvelles instructions.",
-        9000
-      );
-    } else {
-      showNotice('success', 'Configuration enregistrée sur le CoreS3.', 4000);
-    }
+    state.connectionError = {
+      ...classifyConnectionError(err),
+      message: err?.message || '',
+    };
     renderAll();
-    return true;
-  } catch (err) {
-    state.syncUncertain = true;
-    showNotice('error', err.message, 0);
-    renderChromeAll();
-    return false;
-  } finally {
-    state.configBusy = false;
-    renderChromeAll();
   }
 }
 
-async function executeRestoreConfig() {
+async function handleDisconnect() {
   configSync.cancelPending();
-  state.configBusy = true;
-  renderChromeAll();
-  try {
-    const resp = await serial.restoreConfig();
-    if (!resp.ok) {
-      showNotice('error', resp.message || 'Impossible de restaurer la configuration.', 0);
-      return;
-    }
-    state.syncUncertain = false;
-    state.conflictSuspended = false;
-    state.promptRequiresReboot = false;
-    state.appliedConfig = stripSecretsAndUnknownFields(resp.data.active);
-    state.savedConfig = cloneConfig(state.appliedConfig);
-    state.draftConfig = cloneConfig(state.appliedConfig);
-    state.lastSyncedConfig = cloneConfig(state.appliedConfig);
-    state.userModifiedFields.clear();
-    try {
-      const statusResp = await serial.getStatus();
-      if (statusResp?.ok) {
-        const normalizedProv = normalizeProvider(statusResp.data?.provider);
-        state.deviceStatus = {
-          ...statusResp.data,
-          ...(normalizedProv ? { provider: normalizedProv } : {}),
-        };
-      }
-    } catch {
-      // Le prochain événement status_changed complétera l'état
-    }
-    showNotice('success', 'Derniers réglages enregistrés restaurés.', 4000);
-    renderAll();
-  } catch (err) {
-    state.syncUncertain = true;
-    showNotice('error', err.message, 0);
-    renderChromeAll();
-  } finally {
-    state.configBusy = false;
-    renderChromeAll();
-  }
+  await serial.disconnect();
 }
-
-function handleRestoreConfig() {
-  const actions = computeConfigActionStates({
-    connected: state.connectionState === 'connected',
-    draftConfig: state.draftConfig,
-    appliedConfig: state.appliedConfig,
-    savedConfig: state.savedConfig,
-    syncUncertain: state.syncUncertain,
-    syncPhase: state.syncState?.phase || 'idle',
-  });
-  if (!actions.canRestore) return;
-
-  if (actions.hasUnsavedChanges && simpleView) {
-    simpleView.openConfirm({
-      title: 'Restaurer les réglages enregistrés',
-      message:
-        'Des modifications non enregistrées vont être remplacées par la dernière configuration enregistrée sur le CoreS3.',
-      confirmLabel: 'Restaurer',
-      cancelLabel: 'Annuler',
-      onConfirm: () => executeRestoreConfig(),
-    });
-    return;
-  }
-
-  executeRestoreConfig();
-}
-
-async function handleResetDefaults() {
-  const prev = cloneConfig(state.draftConfig);
-  const def = createDefaultConfig();
-  state.draftConfig = def;
-  recordUserModification(prev, def);
-  renderAll();
-  if (state.connectionState === 'connected') {
-    configSync.scheduleApply({ immediate: true });
-  } else {
-    showNotice('info', 'Valeurs par défaut chargées sur le PC.', 3500);
-  }
-}
-
-// --- Opérations de configuration Wi-Fi, clés API et réinitialisation (v0.4.0) ---
 
 async function runWifiScan() {
   if (!state.capabilities?.supportsWifiScan) {
-    return { ok: false, message: 'Ce firmware ne supporte pas le scan Wi-Fi.' };
+    return { ok: false, message: 'Recherche Wi-Fi non disponible.' };
   }
   state.wifiScanning = true;
   renderAll();
@@ -728,7 +621,7 @@ async function runWifiScan() {
     if (!resp.ok) {
       state.wifiScanning = false;
       renderAll();
-      return { ok: false, error: resp.error, message: resp.message };
+      return { ok: false, code: resp.error, message: resp.message };
     }
     return await new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -753,8 +646,7 @@ async function runWifiScan() {
 
 async function runConfigureWifi({ ssid, password }) {
   if (!state.capabilities?.supportsProvisioning) {
-    showNotice('error', 'Mets à jour le firmware du CoreS3 pour configurer le Wi-Fi ici.', 0);
-    return { ok: false, message: 'Non supporté par ce firmware.' };
+    return { ok: false, message: 'Non supporté par cette version du firmware.' };
   }
   state.wifiTesting = true;
   renderAll();
@@ -763,9 +655,7 @@ async function runConfigureWifi({ ssid, password }) {
     if (!resp.ok) {
       state.wifiTesting = false;
       renderAll();
-      const msg = mapWifiErrorToFrench(resp.error, resp.message);
-      showNotice(resp.error === 'AUTH_REQUIRED' ? 'warning' : 'error', msg, resp.error === 'AUTH_REQUIRED' ? 8000 : 0);
-      return { ok: false, code: resp.error, message: msg };
+      return { ok: false, code: resp.error, message: resp.message };
     }
     const result = await new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -782,42 +672,42 @@ async function runConfigureWifi({ ssid, password }) {
       };
     });
     if (result.ok) {
-      const st = await serial.getSetupStatus().catch(() => null);
+      const [st, statusResp] = await Promise.all([
+        serial.getSetupStatus().catch(() => null),
+        serial.getStatus().catch(() => null),
+      ]);
       if (st?.ok) state.setupStatus = st.data;
-      showNotice('success', 'Ton CoreS3 est connecté au Wi-Fi.', 4000);
-    } else {
-      showNotice('error', mapWifiErrorToFrench(result.code, result.message), 0);
+      if (statusResp?.ok) state.deviceStatus = { ...(state.deviceStatus || {}), ...statusResp.data };
+      const progress = evaluateSetupProgress({
+        setupStatus: state.setupStatus,
+        deviceStatus: state.deviceStatus,
+        capabilities: state.capabilities,
+      });
+      if (progress.isConfigComplete) {
+        state.setupJustCompleted = true;
+      }
     }
     renderAll();
     return result;
   } catch (err) {
     state.wifiTesting = false;
     renderAll();
-    showNotice('error', err.message, 0);
     return { ok: false, message: err.message };
   }
 }
 
-async function runProviderOperation(mode, { provider, apiKey = '' }) {
+async function runConfigureProvider({ provider, apiKey }) {
   if (!state.capabilities?.supportsProviderTest) {
-    showNotice('error', 'Mets à jour le firmware du CoreS3 pour gérer les clés API ici.', 0);
-    return { ok: false, message: 'Non supporté par ce firmware.' };
+    return { ok: false, message: 'Non supporté par cette version du firmware.' };
   }
   state.providerTesting = provider;
-  state.providerTestStatus[provider] = 'Vérification en cours…';
   renderAll();
   try {
-    const resp =
-      mode === 'configure'
-        ? await serial.configureProvider({ provider, apiKey })
-        : await serial.testProvider({ provider, apiKey });
+    const resp = await serial.configureProvider({ provider, apiKey });
     if (!resp.ok) {
       state.providerTesting = null;
-      const msg = mapProviderErrorToFrench(resp.error, resp.message);
-      state.providerTestStatus[provider] = msg;
       renderAll();
-      showNotice(resp.error === 'AUTH_REQUIRED' ? 'warning' : 'error', msg, resp.error === 'AUTH_REQUIRED' ? 8000 : 0);
-      return { ok: false, code: resp.error, message: msg };
+      return { ok: false, code: resp.error, message: resp.message };
     }
     const result = await new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -825,7 +715,7 @@ async function runProviderOperation(mode, { provider, apiKey = '' }) {
           pendingProviderTestResolve = null;
           state.providerTesting = null;
           renderAll();
-          resolve({ ok: false, code: 'NETWORK_ERROR', message: 'Délai dépassé lors de la vérification du service IA.' });
+          resolve({ ok: false, code: 'NETWORK_ERROR', message: 'Délai dépassé lors de la vérification.' });
         }
       }, 15000);
       pendingProviderTestResolve = (data) => {
@@ -842,49 +732,113 @@ async function runProviderOperation(mode, { provider, apiKey = '' }) {
       if (st?.ok) state.setupStatus = st.data;
       if (capsResp?.ok) state.capabilities = capsResp.data;
       if (statusResp?.ok) state.deviceStatus = { ...(state.deviceStatus || {}), ...statusResp.data };
-      showNotice('success', result.message || 'Service IA validé.', 4000);
-    } else {
-      showNotice('error', mapProviderErrorToFrench(result.code, result.message), 0);
+
+      // Aligner le fournisseur par défaut et une voix compatible sans imposer de choix supplémentaire
+      const canonical = normalizeProvider(provider) || 'gemini';
+      if (state.draftConfig.provider !== canonical) {
+        state.draftConfig.provider = canonical;
+      }
+      if (!isVoiceCompatible(canonical, state.draftConfig.voice, state.voiceCatalog)) {
+        state.draftConfig.voice = getDefaultVoiceForProvider(canonical);
+      }
+
+      const progress = evaluateSetupProgress({
+        setupStatus: state.setupStatus,
+        deviceStatus: state.deviceStatus,
+        capabilities: state.capabilities,
+      });
+      if (progress.isConfigComplete) {
+        state.setupJustCompleted = true;
+      }
     }
     renderAll();
     return result;
   } catch (err) {
     state.providerTesting = null;
     renderAll();
-    showNotice('error', err.message, 0);
     return { ok: false, message: err.message };
   }
 }
 
-async function runClearProvider(provider) {
+async function completeSetupAndEnterStudio() {
+  // Vérifier une configuration par défaut cohérente (français, voix compatible, volume raisonnable)
+  const progress = evaluateSetupProgress({
+    setupStatus: state.setupStatus,
+    deviceStatus: state.deviceStatus,
+    capabilities: state.capabilities,
+  });
+  const targetProvider = progress.configuredProvider || state.draftConfig.provider || 'gemini';
+  const next = cloneConfig(state.draftConfig);
+  next.provider = targetProvider;
+  if (!isVoiceCompatible(targetProvider, next.voice, state.voiceCatalog)) {
+    next.voice = getDefaultVoiceForProvider(targetProvider);
+  }
+  if (!next.language) next.language = 'fr-CH';
+  if (!Number.isInteger(next.volume) || next.volume <= 0) next.volume = 60;
+
+  // Enregistrer et vérifier avant d'entrer dans le Studio
+  try {
+    const resp = await serial.saveConfig(next);
+    if (resp?.ok && resp.data?.persisted) {
+      const saved = stripSecretsAndUnknownFields(resp.data.saved || next);
+      state.draftConfig = cloneConfig(saved);
+      state.appliedConfig = cloneConfig(saved);
+      state.savedConfig = cloneConfig(saved);
+      state.lastSyncedConfig = cloneConfig(saved);
+      state.userModifiedFields.clear();
+    }
+  } catch {
+    // On ouvre quand même le Studio et la sauvegarde automatique prendra le relais
+  }
+
+  state.setupJustCompleted = false;
+  await syncFromDevice().catch(() => {});
+  renderAll();
+}
+
+async function handleClearProviderKey(provider) {
   if (!state.capabilities?.supportsCredentialReset) return;
   try {
     const resp = await serial.clearProvider(provider);
     if (!resp.ok) {
-      const msg = mapProviderErrorToFrench(resp.error, resp.message);
-      showNotice(resp.error === 'AUTH_REQUIRED' ? 'warning' : 'error', msg, resp.error === 'AUTH_REQUIRED' ? 8000 : 0);
+      showToast('error', resp.message || 'Impossible de supprimer cette clé.', 5000);
       return;
     }
-    delete state.providerTestStatus[provider];
     state.setupStatus = resp.data;
-    const [capsResp, statusResp] = await Promise.all([
-      serial.getCapabilities().catch(() => null),
-      serial.getStatus().catch(() => null),
-    ]);
-    if (capsResp?.ok) state.capabilities = capsResp.data;
-    if (statusResp?.ok) state.deviceStatus = { ...(state.deviceStatus || {}), ...statusResp.data };
-    showNotice('info', `Clé ${provider === 'openai' ? 'OpenAI' : 'Gemini'} supprimée du CoreS3.`, 4000);
-    renderAll();
+    await syncFromDevice();
   } catch (err) {
-    showNotice('error', err.message, 0);
+    showToast('error', err.message, 5000);
   }
 }
 
-async function runResetAssistantOnDevice() {
+async function handleRestoreConfig() {
+  configSync.cancelPending();
+  try {
+    const resp = await serial.restoreConfig();
+    if (!resp.ok) {
+      showToast('error', resp.message || 'Impossible de restaurer la configuration.', 5000);
+      return;
+    }
+    const active = stripSecretsAndUnknownFields(resp.data.active);
+    state.appliedConfig = cloneConfig(active);
+    state.savedConfig = cloneConfig(active);
+    state.draftConfig = cloneConfig(active);
+    state.lastSyncedConfig = cloneConfig(active);
+    state.userModifiedFields.clear();
+    state.promptRequiresReboot = false;
+    showToast('success', 'Derniers réglages enregistrés restaurés.', 3500);
+    renderAll();
+  } catch (err) {
+    showToast('error', err.message, 5000);
+  }
+}
+
+async function handleResetAssistantOnDevice() {
+  configSync.cancelPending();
   try {
     const resp = await serial.resetDefaults(true);
     if (!resp.ok) {
-      showNotice('error', resp.message || 'Impossible de réinitialiser les réglages.', 0);
+      showToast('error', resp.message || 'Impossible de réinitialiser les réglages.', 5000);
       return;
     }
     const active = stripSecretsAndUnknownFields(resp.data.active);
@@ -893,55 +847,41 @@ async function runResetAssistantOnDevice() {
     state.savedConfig = cloneConfig(active);
     state.lastSyncedConfig = cloneConfig(active);
     state.userModifiedFields.clear();
-    showNotice('success', 'Réglages de l’assistant restaurés aux valeurs d’origine.', 4000);
+    showToast('success', 'Réglages réinitialisés.', 3500);
     renderAll();
   } catch (err) {
-    showNotice('error', err.message, 0);
+    showToast('error', err.message, 5000);
   }
 }
 
-async function runClearCredentialsOnDevice({ includeConfig = false } = {}) {
+async function handleClearCredentialsOnDevice({ includeConfig = false } = {}) {
   if (!state.capabilities?.supportsCredentialReset) return;
+  configSync.cancelPending();
   try {
     const resp = await serial.clearCredentials({ includeConfig });
     if (!resp.ok) {
-      const msg = mapWifiErrorToFrench(resp.error, resp.message);
-      showNotice(resp.error === 'AUTH_REQUIRED' ? 'warning' : 'error', msg, resp.error === 'AUTH_REQUIRED' ? 8000 : 0);
+      showToast('error', resp.message || 'Touchez Configuration USB sur votre CoreS3 puis réessayez.', 6000);
       return;
     }
     state.setupStatus = resp.data;
-    state.providerTestStatus = {};
-    await syncFromDevice({ autoOpenWizard: false });
-    showNotice(
-      'info',
-      includeConfig
-        ? 'Toutes les données de VoiceKit Studio ont été réinitialisées sur le CoreS3.'
-        : 'Identifiants Wi-Fi et clés API supprimés du CoreS3.',
-      5000
-    );
+    state.setupJustCompleted = false;
+    await syncFromDevice();
+    showToast('info', 'Identifiants supprimés du CoreS3.', 4000);
   } catch (err) {
-    showNotice('error', err.message, 0);
+    showToast('error', err.message, 5000);
   }
-}
-
-async function handleTestVoice(overrideVoice = null) {
-  await voicePreview.listen({
-    text: state.testPhrase,
-    overrideVoice,
-  });
 }
 
 async function handleStopImmediate() {
   voicePreview.cancel('Lecture interrompue.');
   try {
     await serial.stop();
-    showNotice('warning', 'Interruption transmise au CoreS3.', 3500);
   } catch (err) {
-    showNotice('error', err.message, 0);
+    showToast('error', err.message, 4000);
   }
 }
 
-async function handleContextualMainButton() {
+async function handleTriggerVoiceButton() {
   const spec = getContextualButtonSpec({
     connected: state.connectionState === 'connected' && !state.flashingActive,
     deviceStatus: state.deviceStatus,
@@ -952,15 +892,15 @@ async function handleContextualMainButton() {
   try {
     if (spec.action === 'start_capture') {
       const r = await serial.startCapture();
-      if (!r.ok) showNotice('error', r.message || 'Impossible de démarrer la capture.', 0);
+      if (!r.ok) showToast('error', r.message || 'Impossible de démarrer la conversation.', 5000);
     } else if (spec.action === 'finish_capture') {
       const r = await serial.finishCapture();
-      if (!r.ok) showNotice('error', r.message || 'Impossible de terminer la capture.', 0);
+      if (!r.ok) showToast('error', r.message || 'Impossible de terminer la capture.', 5000);
     } else if (spec.action === 'stop') {
       await handleStopImmediate();
     }
   } catch (err) {
-    showNotice('error', err.message, 0);
+    showToast('error', err.message, 5000);
   }
 }
 
@@ -980,13 +920,9 @@ function loadProfileByIndex(idx) {
   const item = state.profilesManager.getAllProfiles()[idx];
   if (!item) return;
   const prev = cloneConfig(state.draftConfig);
-  const { nextConfig, voiceAdapted } = buildDraftFromProfile(item.config, state.voiceCatalog);
+  const { nextConfig } = buildDraftFromProfile(item.config, state.voiceCatalog);
   state.draftConfig = nextConfig;
   recordUserModification(prev, nextConfig);
-  const msg = voiceAdapted
-    ? `Profil « ${item.config.profileName} » chargé (voix adaptée à ${nextConfig.voice}).`
-    : `Profil « ${item.config.profileName} » chargé.`;
-  showNotice('info', msg, 4000);
   renderAll();
   if (state.connectionState === 'connected') {
     configSync.scheduleApply({ immediate: true });
@@ -1010,37 +946,28 @@ async function openFirmwareDialogLazy() {
             `voicekit-backup-${state.draftConfig.profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`,
             json
           );
-          showNotice('success', 'Sauvegarde exportable téléchargée (hors secrets).', 4000);
         },
         onReconnectAfterFlash: async (port) => {
           const info = port ? await serial.connectWithPort(port) : await serial.connect();
-          await syncFromDevice({ autoOpenWizard: false });
+          await syncFromDevice();
           return info;
         },
         onRecheckConnectedVersion: async () => {
-          await syncFromDevice({ autoOpenWizard: false });
-        },
-        onOpenSetupWizard: () => {
-          if (setupWizard) setupWizard.open({ resuming: false });
+          await syncFromDevice();
         },
       });
     }
     await firmwareDialogController.open();
   } catch (err) {
-    showNotice('error', `Impossible d’ouvrir le flasheur : ${err.message}`, 0);
+    showToast('error', `Impossible d’ouvrir l’installateur : ${err.message}`, 6000);
   }
 }
 
-function bindEvents() {
-  document.getElementById('btn-firmware')?.addEventListener('click', openFirmwareDialogLazy);
-  document.getElementById('simple-btn-connect')?.addEventListener('click', handleConnectToggle);
-  document.getElementById('simple-btn-save')?.addEventListener('click', handleSaveConfig);
-  document.getElementById('simple-btn-restore')?.addEventListener('click', handleRestoreConfig);
-  document.getElementById('simple-btn-retry')?.addEventListener('click', () => configSync.retry());
-  document.getElementById('simple-voice-btn')?.addEventListener('click', handleContextualMainButton);
-  document.getElementById('simple-device')?.addEventListener('click', handleContextualMainButton);
+function bindGlobalEvents() {
+  document.getElementById('btn-advanced-settings')?.addEventListener('click', () => {
+    if (advancedDialog) advancedDialog.open('connection');
+  });
 
-  // Import de profil JSON
   document.getElementById('hidden-import-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1052,38 +979,71 @@ function bindEvents() {
       const prev = cloneConfig(state.draftConfig);
       state.draftConfig = cloneConfig(imported);
       recordUserModification(prev, state.draftConfig);
-      showNotice('success', `Profil « ${imported.profileName} » importé sur ce PC (sans secrets).`, 4500);
+      showToast('success', `Profil « ${imported.profileName} » importé.`, 3500);
       renderAll();
       if (state.connectionState === 'connected') {
         configSync.scheduleApply({ immediate: true });
       }
     } catch (err) {
-      showNotice('error', err.message, 0);
+      showToast('error', err.message, 5000);
     }
   });
 }
 
 async function init() {
-  simpleView = createSimpleView({
+  state.webSerialSupported = serial.isSupported();
+  fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
+  conflictDialog = createConfigConflictDialog(document.getElementById('sync-conflict-dialog'));
+
+  homeView = createHomeView({
+    container: document.getElementById('view-home'),
     actions: {
-      setSimpleTab: (tabId) => {
-        state.simpleTab = tabId;
-        renderAll();
+      connect: handleConnect,
+      openFirmwareInstaller: openFirmwareDialogLazy,
+    },
+  });
+
+  setupView = createSetupView({
+    container: document.getElementById('view-setup'),
+    actions: {
+      scanWifi: runWifiScan,
+      configureWifi: runConfigureWifi,
+      configureProvider: runConfigureProvider,
+      completeSetupAndEnterStudio,
+      refreshStatus: syncFromDevice,
+      requestRender: renderAll,
+    },
+  });
+
+  studioView = createStudioView({
+    container: document.getElementById('view-studio'),
+    fieldEditor,
+    actions: {
+      triggerVoiceButton: handleTriggerVoiceButton,
+      stopImmediate: handleStopImmediate,
+      testVoice: () => voicePreview.listen({ text: state.testPhrase }),
+      retrySync: () => configSync.retry(),
+      restartDevice: async () => {
+        try {
+          await serial.restartDevice();
+          state.promptRequiresReboot = false;
+          showToast('info', 'Votre CoreS3 redémarre…', 4000);
+        } catch (err) {
+          showToast('error', err.message, 5000);
+        }
       },
-      setSimpleNotice: (msg, tone = 'info') => {
-        showNotice(tone, msg, tone === 'error' ? 0 : 4000);
-      },
-      openFirmwareDialog: openFirmwareDialogLazy,
-      replaceDraftConfig: (nextCfg, notice = '', tone = 'info') => {
+      refreshFromDevice: syncFromDevice,
+      openAdvancedSection: (sec) => advancedDialog?.open(sec),
+      showNotice: (tone, msg) => showToast(tone, msg, 4500),
+      replaceDraftConfig: (nextCfg) => {
         const check = validateConfig(nextCfg, state.voiceCatalog);
         if (!check.valid) {
-          showNotice('error', check.errors.join(' '), 0);
+          showToast('error', check.errors.join(' '), 5000);
           return;
         }
         const prev = cloneConfig(state.draftConfig);
         state.draftConfig = cloneConfig(nextCfg);
         recordUserModification(prev, state.draftConfig);
-        if (notice) showNotice(tone, notice, 4000);
         renderAll();
         if (state.connectionState === 'connected') {
           configSync.scheduleApply({ immediate: true });
@@ -1094,74 +1054,33 @@ async function init() {
         const candidate = cloneConfig(state.draftConfig);
         candidate[field] = value;
         if (opts.alsoUnmute) candidate.muted = false;
+        if (opts.muteIfZero && value === 0) candidate.muted = true;
         const check = validateConfig(candidate, state.voiceCatalog);
         if (!check.valid) {
-          showNotice('error', check.errors.join(' '), 0);
-          return;
-        }
-        state.draftConfig = candidate;
-        recordUserModification(prev, candidate);
-        if (opts.notice) {
-          showNotice('info', opts.notice, 3500);
-        }
-        renderAll();
-        if (state.connectionState === 'connected') {
-          configSync.scheduleApply({ debounceMs: field === 'volume' ? 120 : 180 });
-        }
-      },
-      updateMicField: (micKey, val) => {
-        const prev = cloneConfig(state.draftConfig);
-        const candidate = cloneConfig(state.draftConfig);
-        candidate.mic[micKey] = val;
-        const check = validateConfig(candidate, state.voiceCatalog);
-        if (!check.valid) {
-          showNotice('error', check.errors.join(' '), 0);
+          showToast('error', check.errors.join(' '), 5000);
           return;
         }
         state.draftConfig = candidate;
         recordUserModification(prev, candidate);
         renderAll();
         if (state.connectionState === 'connected') {
-          configSync.scheduleApply({ debounceMs: 250 });
+          configSync.scheduleApply({ debounceMs: field === 'volume' ? 150 : 200 });
         }
       },
-      setTestPhrase: (phrase) => {
-        if (phrase) state.testPhrase = phrase;
-        renderAll();
-      },
-      testVoice: () => handleTestVoice(),
-      testTone: async () => {
-        try {
-          const r = await serial.testTone();
-          if (!r.ok) showNotice('error', r.message || 'Impossible de jouer le test sonore.', 0);
-          else showNotice('info', 'Bip matériel joué sur le CoreS3.', 3000);
-        } catch (err) {
-          showNotice('error', err.message, 0);
-        }
-      },
-      stopImmediate: () => handleStopImmediate(),
-      resetMicDefaults: () => {
-        const prev = cloneConfig(state.draftConfig);
-        state.draftConfig.mic = { ...RECOMMENDED_MIC_CONFIG };
-        recordUserModification(prev, state.draftConfig);
-        showNotice('info', 'Valeurs microphone recommandées chargées.', 3500);
-        renderAll();
-        if (state.connectionState === 'connected') {
-          configSync.scheduleApply({ immediate: true });
-        }
-      },
-      resetSilenceFiltering: () => {
-        const prev = cloneConfig(state.draftConfig);
-        state.draftConfig.mic = applyNormalSilenceFiltering(state.draftConfig.mic);
-        recordUserModification(prev, state.draftConfig);
-        showNotice('info', 'Filtrage du silence réglé sur normal.', 3500);
-        renderAll();
-        if (state.connectionState === 'connected') {
-          configSync.scheduleApply({ immediate: true });
-        }
-      },
-      restoreConfig: () => handleRestoreConfig(),
-      resetToDefaults: () => handleResetDefaults(),
+    },
+  });
+
+  advancedDialog = createAdvancedSettingsDialog({
+    dialogEl: document.getElementById('advanced-settings-dialog'),
+    fieldEditor,
+    getState: () => state,
+    actions: {
+      connect: handleConnect,
+      disconnect: handleDisconnect,
+      scanWifi: runWifiScan,
+      configureWifi: runConfigureWifi,
+      configureProvider: runConfigureProvider,
+      clearProviderKey: handleClearProviderKey,
       loadProfileByIndex,
       createCustomProfile: (name, description) => {
         try {
@@ -1170,81 +1089,54 @@ async function init() {
           if (description) copy.role = description;
           state.profilesManager.addCustomProfile(copy);
           state.draftConfig.profileName = copy.profileName;
-          if (description) state.draftConfig.role = description;
-          showNotice('success', `Profil « ${copy.profileName} » créé sur ce PC.`, 4000);
+          showToast('success', `Profil « ${copy.profileName} » créé.`, 3500);
           renderAll();
           return '';
         } catch (err) {
           return err.message || 'Impossible de créer le profil.';
         }
       },
-      updateCustomProfileFromDraft: (customIdx) => {
-        try {
-          const all = state.profilesManager.getAllProfiles();
-          const target = all.find((p) => p.id === `custom-${customIdx}`);
-          const copy = cloneConfig(state.draftConfig);
-          if (target) copy.profileName = target.config.profileName;
-          state.profilesManager.updateCustomProfile(customIdx, copy);
-          showNotice('success', `Profil « ${copy.profileName} » mis à jour sur ce PC.`, 4000);
-          renderAll();
-        } catch (err) {
-          showNotice('error', err.message, 0);
-        }
-      },
-      duplicateProfile: (idx) => {
-        const item = state.profilesManager.getAllProfiles()[idx];
-        if (!item) return;
-        try {
-          const copy = state.profilesManager.duplicateProfile(item.config);
-          showNotice('success', `Profil dupliqué : « ${copy.profileName} ».`, 4000);
-          renderAll();
-        } catch (err) {
-          showNotice('error', err.message, 0);
-        }
-      },
-      renameCustomProfile: (customIdx, newName, newDescription) => {
-        try {
-          const renamed = state.profilesManager.renameCustomProfile(customIdx, newName);
-          if (newDescription !== undefined) {
-            const updated = { ...cloneConfig(renamed), role: newDescription };
-            state.profilesManager.updateCustomProfile(customIdx, updated);
-          }
-          showNotice('success', `Profil renommé en « ${newName} ».`, 3500);
-          renderAll();
-          return '';
-        } catch (err) {
-          return err.message || 'Impossible de renommer le profil.';
-        }
-      },
       deleteCustomProfile: (customIdx) => {
         state.profilesManager.deleteCustomProfile(customIdx);
-        showNotice('info', 'Profil personnalisé supprimé de ce PC.', 3500);
         renderAll();
       },
-      exportProfileByIndex: (idx) => {
-        const item = state.profilesManager.getAllProfiles()[idx];
-        if (!item) return;
-        const json = state.profilesManager.exportProfileJson(item.config);
-        downloadTextFile(`${item.config.profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, json);
+      importProfile: () => document.getElementById('hidden-import-input')?.click(),
+      exportCurrentProfile: () => {
+        const json = state.profilesManager.exportProfileJson(state.draftConfig);
+        downloadTextFile(`${state.draftConfig.profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, json);
       },
-      toggleConnect: () => handleConnectToggle(),
-      refreshFromDevice: async () => {
+      restoreConfig: handleRestoreConfig,
+      testTone: async () => {
         try {
-          await syncFromDevice();
-          showNotice('success', 'Informations actualisées depuis le CoreS3.', 3500);
+          const r = await serial.testTone();
+          if (!r.ok) showToast('error', r.message || 'Impossible de jouer le bip.', 4000);
         } catch (err) {
-          showNotice('error', err.message, 0);
+          showToast('error', err.message, 4000);
+        }
+      },
+      resetMicDefaults: () => {
+        const prev = cloneConfig(state.draftConfig);
+        state.draftConfig.mic = { ...RECOMMENDED_MIC_CONFIG };
+        recordUserModification(prev, state.draftConfig);
+        if (state.connectionState === 'connected') {
+          configSync.scheduleApply({ immediate: true });
+        }
+      },
+      openFirmwareInstaller: openFirmwareDialogLazy,
+      restartDevice: async () => {
+        try {
+          await serial.restartDevice();
+          showToast('info', 'Votre CoreS3 redémarre…', 4000);
+        } catch (err) {
+          showToast('error', err.message, 5000);
         }
       },
       refreshDiagnostics: async () => {
         try {
           const r = await serial.getDiagnostics();
-          if (r.ok) {
-            state.diagnosticsManager.setMetrics(r.data);
-            renderAll();
-          }
-        } catch (err) {
-          showNotice('error', err.message, 0);
+          if (r.ok) state.diagnosticsManager.setMetrics(r.data);
+        } catch {
+          // ignore
         }
       },
       copyDiagnostics: async () => {
@@ -1255,9 +1147,9 @@ async function init() {
         });
         try {
           await navigator.clipboard.writeText(report);
-          showNotice('success', 'Rapport de diagnostic copié dans le presse-papiers.', 3500);
+          showToast('success', 'Rapport copié.', 3000);
         } catch {
-          showNotice('warning', 'Impossible de copier automatiquement. Utilise Exporter le diagnostic.', 5000);
+          showToast('warning', 'Utilisez Exporter pour enregistrer le rapport.', 4000);
         }
       },
       exportDiagnostics: () => {
@@ -1268,88 +1160,14 @@ async function init() {
         });
         downloadTextFile(`voicekit-studio-diagnostics-${Date.now()}.json`, report);
       },
-      setLogFilter: (level) => {
-        state.logFilter = level;
-        renderAll();
-      },
-      clearLogs: () => {
-        state.diagnosticsManager.clearLogs();
-        renderAll();
-      },
-      importProfile: () => {
-        document.getElementById('hidden-import-input')?.click();
-      },
-      exportCurrentProfile: () => {
-        const json = state.profilesManager.exportProfileJson(state.draftConfig);
-        downloadTextFile(`${state.draftConfig.profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, json);
-      },
-      openSetupWizard: () => {
-        if (setupWizard) setupWizard.open({ resuming: true });
-      },
-      scanWifi: () => runWifiScan(),
-      configureWifi: async ({ ssid, password }) => {
-        const res = await runConfigureWifi({ ssid, password });
-        return Boolean(res?.ok);
-      },
-      testProviderKey: (provider) => runProviderOperation('test', { provider }),
-      configureProviderKey: async ({ provider, apiKey }) => {
-        const res = await runProviderOperation('configure', { provider, apiKey });
-        return Boolean(res?.ok);
-      },
-      clearProviderKey: (provider) => runClearProvider(provider),
-      resetAssistantOnDevice: () => runResetAssistantOnDevice(),
-      clearCredentialsOnDevice: (opts) => runClearCredentialsOnDevice(opts),
+      clearLogs: () => state.diagnosticsManager.clearLogs(),
+      resetAssistantOnDevice: handleResetAssistantOnDevice,
+      clearCredentialsOnDevice: handleClearCredentialsOnDevice,
     },
   });
 
-  conflictDialog = createConfigConflictDialog(document.getElementById('sync-conflict-dialog'));
-  setupWizard = createSetupWizard({
-    dialogEl: document.getElementById('setup-wizard-dialog'),
-    getAppState: () => state,
-    onScanWifi: () => runWifiScan(),
-    onConfigureWifi: (opts) => runConfigureWifi(opts),
-    onConfigureProvider: (opts) => runProviderOperation('configure', opts),
-    onSelectProfile: (idx) => loadProfileByIndex(idx),
-    onChangeLanguage: (lang) => {
-      const prev = cloneConfig(state.draftConfig);
-      state.draftConfig.language = lang;
-      recordUserModification(prev, state.draftConfig);
-      renderAll();
-      if (state.connectionState === 'connected') configSync.scheduleApply({ immediate: true });
-    },
-    onChangeVoice: (voice) => {
-      const prev = cloneConfig(state.draftConfig);
-      state.draftConfig.voice = voice;
-      recordUserModification(prev, state.draftConfig);
-      renderAll();
-      if (state.connectionState === 'connected') configSync.scheduleApply({ immediate: true });
-    },
-    onPreviewVoice: () => handleTestVoice(),
-    onToggleTalk: () => handleContextualMainButton(),
-    onSaveConfig: () => handleSaveConfig(),
-    onRefreshSetupStatus: async () => {
-      try {
-        const r = await serial.getSetupStatus();
-        if (r?.ok) {
-          state.setupStatus = r.data;
-          return r.data;
-        }
-      } catch {
-        // ignore
-      }
-      return state.setupStatus;
-    },
-  });
-
-  bindEvents();
+  bindGlobalEvents();
   await state.profilesManager.loadBuiltInProfiles();
-  if (!serial.isSupported()) {
-    showNotice(
-      'warning',
-      'Web Serial API non détectée. Ouvre http://127.0.0.1:3000 dans Google Chrome ou Microsoft Edge sur PC.',
-      0
-    );
-  }
   renderAll();
 }
 

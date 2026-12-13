@@ -70,5 +70,18 @@ VoiceKit-Studio est composé de deux sous-systèmes indépendants communiquant e
 
 - **Firmware générique (`v0.4.0`, env `m5stack-cores3-generic`)** : ajout de `CredentialsManager` (namespace NVS `vkcreds`) et `SetupManager` (Wi-Fi externe `WiFi.persistent(false)`, scan 2,4 GHz asynchrone, test Wi-Fi avec rollback, test HTTPS Gemini/OpenAI sur tâche FreeRTOS dédiée, autorisation physique tactile sur écran 320×240).
 - **Synchronisation (`public/js/sync/`)** : `configComparison.js`, `configMerge.js` (matrice 8 cas + fusion contrôlée 3-voies), `configConflictDialog.js`.
-- **Assistant 5 étapes (`public/js/setup/`)** : `setupState.js`, `setupWizard.js`.
 - **Catalogue firmware (`public/js/firmware/`)** : `firmwareCatalog.js`, `firmwareReleaseManager.js`, détection automatique sur `/api/firmware/catalog` (jamais de binaires personnels).
+
+---
+
+## Évolutions v0.5.0 — Simplicité
+
+- **Routeur d'état 3 vues (`public/js/views/viewRouter.js`)** : détermine automatiquement la vue active (`accueil`, `configuration`, `studio`) et les cas de détection matérielle (`CAS A` à `CAS E`) à partir de l'état réel du CoreS3.
+- **Vues dédiées (`public/js/views/`)** :
+  - `homeView.js` : vue **Accueil** épurée avec une seule action principale (`Connecter mon CoreS3`), gestion des cas d'erreur sans flashage automatique.
+  - `setupView.js` : page unique de **Configuration** progressive (Wi-Fi → Service IA → *Votre assistant est prêt !*), reprise automatique après autorisation USB tactile, remplacement de l'ancien assistant modal 5 étapes.
+  - `studioView.js` : vue **Studio** centrée sur les phrases interactives, le bouton principal `PARLER / TERMINER / ANNULER / STOP`, l'aperçu compact du CoreS3 et le statut de sauvegarde automatique discret.
+  - `advancedSettingsDialog.js` : fenêtre **Paramètres avancés (`⚙`)** regroupant Connexion, Assistants et profils, Maintenance, Diagnostic et Réinitialisation.
+- **Sauvegarde automatique (`public/js/configSyncController.js`)** : enchaîne `apply_config` (RAM) puis `save_config` (NVS) après une temporisation de 2 s, uniquement si les valeurs ont changé, avec protection contre les appels concurrents, les réponses tardives et les conversations actives.
+- **Messages utilisateur (`public/js/errors/userMessages.js`)** : traduction des erreurs série, Wi-Fi, IA (auth / quota / réseau / indisponibilité) et voix en messages compréhensibles, réparables et sans fuite de secrets.
+- **Firmware inchangé** : la v0.5.0 s'appuie intégralement sur le firmware `v0.4.0`, le protocole NDJSON v1 et `VoiceKit v0.6.7.2` sans nécessiter de reflashage.

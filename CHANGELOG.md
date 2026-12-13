@@ -1,5 +1,29 @@
 # Changelog — VoiceKit-Studio
 
+## [0.5.0] - 2026-12-13
+
+### Simplifié et repensé (Simplicité)
+- **Nouvelle architecture 3 vues automatiques (`public/js/views/viewRouter.js`, `homeView.js`, `setupView.js`, `studioView.js`)** :
+  - **Accueil** : interface épurée lorsque le CoreS3 est déconnecté, avec représentation du CoreS3, une seule action principale **Connecter mon CoreS3**, et accès discret à l'installation/récupération du firmware et aux paramètres avancés (`⚙`).
+  - **Détection automatique (CAS A à CAS E)** : distinction fiable entre appareil silencieux (jamais de flashage automatique), firmware incompatible, configuration incomplète, appareil prêt (accès direct Studio) et problème réseau temporaire (jamais confondu avec une configuration absente).
+  - **Configuration progressive sur une page unique** : remplacement de l'assistant modal en 5 étapes par une seule page (Wi-Fi → Intelligence artificielle → *Votre assistant est prêt !* → **Essayer mon assistant**). Reprise automatique après autorisation tactile sur le CoreS3 (`Touchez Configuration USB sur votre CoreS3.`).
+  - **Studio épuré à phrases interactives** : suppression des 7 onglets et des boutons redondants (**Appliquer**, **Enregistrer**, **Restaurer**). Clic direct sur les mots jaune-vert (nom, service IA, langue, voix + prévisualisation, volume, personnalité, concision, instructions), bouton central **🎙 PARLER** / **TERMINER** / **ANNULER** / **STOP** et retours clairs (*Prêt*, *Je vous écoute…*, *Je réfléchis…*, *Réponse en cours…*).
+- **Sauvegarde automatique temporisée (`public/js/configSyncController.js`)** :
+  - Application en RAM puis sauvegarde persistante (`save_config`) temporisée à ~2 secondes après la dernière modification, uniquement après confirmation réelle du CoreS3.
+  - Aucune écriture flash inutile si les valeurs reviennent à l'état sauvegardé ; protection contre les sauvegardes concurrentes, réponses tardives et conversations en cours ; conservation du brouillon en cas de déconnexion (sans secrets).
+- **Paramètres avancés centralisés sous `⚙` (`public/js/views/advancedSettingsDialog.js`)** :
+  - Regroupement en 5 rubriques : **Connexion**, **Assistants et profils**, **Maintenance**, **Diagnostic**, **Réinitialisation** (avec confirmations explicites).
+- **Messages d'erreur compréhensibles (`public/js/errors/userMessages.js`)** :
+  - Distinction claire des erreurs de câble/port, Wi-Fi, authentification API, quota et indisponibilité, avec action réparable directe et zéro exposition de secrets.
+- **Installation VoiceKit simplifiée (`public/js/firmware/firmwareDialog.js`)** :
+  - Progression en 4 étapes lisibles (*Préparation*, *Installation*, *Vérification*, *Redémarrage*) et reconnexion automatique ou bouton **Reconnecter mon CoreS3**.
+- **Tests et documentation** :
+  - **53 / 53 tests automatisés PASS** (`npm test`), incluant `tests/v050-simplicity.test.mjs`.
+  - Nouveau guide rapide matériel : `docs/QUICK_TEST_V050.md` (3 tests essentiels) ; mise à jour de `README.md`, `docs/FIRST_SETUP.md`, `docs/ARCHITECTURE.md`.
+
+### Notes techniques
+- Aucune modification du firmware CoreS3 (`v0.4.0`), du protocole USB NDJSON v1 ni de la bibliothèque `VoiceKit v0.6.7.2` : **aucun reflashage du CoreS3 requis** pour passer de la v0.4.0 à la v0.5.0.
+
 ## [0.4.0] - 2026-12-13
 
 ### Ajouté et amélioré (Easy Installation & Configuration)
