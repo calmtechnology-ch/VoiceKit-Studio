@@ -1,16 +1,21 @@
 /**
- * Fenêtre modale guidée « Installer ou mettre à jour VoiceKit » (6 étapes).
- * - Chargée à la demande (lazy) lors de l'ouverture du bouton ⚡ Firmware
- * - Construction stricte via API DOM (aucune injection HTML)
- * - Partage exclusif du port USB via serialPortCoordinator
- * - Progression réelle en octets écrits, zéro progression simulée
- * - Distinction explicite entre écriture réussie et reconnexion au protocole VoiceKit
+ * Fenêtre Firmware simplifiée — VoiceKit Studio v0.4.0.
+ *
+ * Principes :
+ * - Une seule action principale par étape.
+ * - Aucun jargon technique (binaires, manifeste, partitions, npm) sur la vue principale.
+ * - Détection automatique du paquet générique validé (local ou GitHub Releases).
+ * - 5 cas réels : À jour, Mise à jour disponible, Première installation, Version inconnue, Indisponible.
+ * - Options avancées développeur repliables (paquet local manuel, offsets, SHA-256, journal, mode téléchargement).
+ * - Progression réelle en octets écrits, vérification MD5 réelle, jamais de progression simulée.
  */
 
-import { formatBytesSize, formatHexOffset, getTotalPackageSize } from './firmwareManifest.js';
-import { checkChipCompatibility } from './firmwareValidator.js';
+import { resolveFirmwareViewCase } from './firmwareCatalog.js';
 import { CORES3_DOWNLOAD_MODE_STEPS, createFirmwareFlasher, mapFlashError } from './firmwareFlasher.js';
 import { createFirmwareManager } from './firmwareManager.js';
+import { formatBytesSize, formatHexOffset, getTotalPackageSize } from './firmwareManifest.js';
+import { createFirmwareReleaseManager } from './firmwareReleaseManager.js';
+import { checkChipCompatibility } from './firmwareValidator.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -19,11 +24,11 @@ function el(tag, className, text) {
   return node;
 }
 
-const PHASE_STEPS = [
-  { id: 'bootloader', label: 'Connexion au chargeur de démarrage' },
-  { id: 'identify', label: 'Identification du processeur' },
-  { id: 'prepare', label: 'Préparation' },
-  { id: 'write', label: 'Écriture' },
+const GUIDED_PHASES = [
+  { id: 'bootloader', label: 'Connexion au CoreS3' },
+  { id: 'identify', label: 'Vérification de compatibilité' },
+  { id: 'prepare', label: 'Préparation du firmware' },
+  { id: 'write', label: 'Installation' },
   { id: 'verify', label: 'Vérification' },
   { id: 'reboot', label: 'Redémarrage' },
 ];
@@ -37,11 +42,15 @@ export function createFirmwareDialogController({
   onCancelSync,
   onExportBackup,
   onReconnectAfterFlash,
+  onRecheckConnectedVersion,
+  onOpenSetupWizard,
 }) {
-  const manager = createFirmwareManager();
+  const localManager = createFirmwareManager();
+  const releaseManager = createFirmwareReleaseManager();
   const flasher = createFirmwareFlasher();
 
-  let step = 'select_package'; // 'select_package' | 'connect_port' | 'verify' | 'confirm' | 'flashing' | 'done'
+  let step = 'home'; // 'home' | 'preparing' | 'verify' | 'confirm' | 'flashing' | 'done'
+  let activePackage = null; // { source, manifest, fileMap, validation, authenticityStatus }
   let detectedChip = '';
   let selectedPort = null;
   let boardConfirmed = false;
@@ -50,12 +59,14 @@ export function createFirmwareDialogController({
   let progressPercent = 0;
   let writtenBytes = 0;
   let totalBytes = 0;
+  let downloadPercent = 0;
   let errorInfo = null;
   let reconnectStatus = 'idle'; // 'idle' | 'waiting' | 'connected' | 'port_changed' | 'failed'
   let reconnectedDeviceInfo = null;
+  let showReleaseNotes = false;
+  let showUnknownInstall = false;
   const flashLogs = [];
 
-  // Input caché pour sélectionner un dossier local de paquet de firmware
   const dirInput = document.createElement('input');
   dirInput.type = 'file';
   dirInput.multiple = true;
@@ -90,22 +101,21 @@ export function createFirmwareDialogController({
     });
   }
 
-  async function handleFilesPicked(fileList) {
+  async function handleManualLocalFiles(fileList) {
     errorInfo = null;
     try {
-      const pkg = await manager.loadLocalFiles(fileList);
-      addLog(`Paquet local chargé : ${pkg.manifest?.firmwareVersion || '?'} (${pkg.manifest?.packageType || '?'})`);
+      const pkg = await localManager.loadLocalFiles(fileList);
+      addLog(`Paquet manuel chargé : v${pkg.manifest?.firmwareVersion || '?'}`);
       if (!pkg.validation.valid) {
-        errorInfo = {
-          code: 'INVALID_PACKAGE',
-          message: pkg.validation.errors.join(' '),
-        };
+        errorInfo = { code: 'INVALID_PACKAGE', message: pkg.validation.errors.join(' ') };
       } else {
+        activePackage = pkg;
         const appState = getAppState();
         const hasCompatibleInstalled =
           appState?.connectionState === 'connected' && appState?.deviceInfo?.firmware === 'VoiceKit-Studio';
         flashMode = pkg.manifest.packageType === 'full' && !hasCompatibleInstalled ? 'full' : 'update';
-        step = 'connect_port';
+        await beginGuidedPortSelection();
+        return;
       }
     } catch (err) {
       errorInfo = { code: 'PACKAGE_LOAD_ERROR', message: err.message };
@@ -114,21 +124,26 @@ export function createFirmwareDialogController({
   }
 
   dirInput.addEventListener('change', (e) => {
-    const files = e.target.files;
-    if (files && files.length > 0) handleFilesPicked(files);
+    if (e.target.files?.length) handleManualLocalFiles(e.target.files);
     dirInput.value = '';
   });
 
   filesInput.addEventListener('change', (e) => {
-    const files = e.target.files;
-    if (files && files.length > 0) handleFilesPicked(files);
+    if (e.target.files?.length) handleManualLocalFiles(e.target.files);
     filesInput.value = '';
   });
+
+  async function refreshCatalog() {
+    errorInfo = null;
+    await releaseManager.checkAvailableFirmware();
+    render();
+  }
 
   async function open() {
     if (!dialogEl) return;
     errorInfo = null;
-    step = 'select_package';
+    step = 'home';
+    activePackage = null;
     detectedChip = '';
     selectedPort = null;
     boardConfirmed = false;
@@ -136,10 +151,13 @@ export function createFirmwareDialogController({
     progressPercent = 0;
     writtenBytes = 0;
     totalBytes = 0;
+    downloadPercent = 0;
     reconnectStatus = 'idle';
     reconnectedDeviceInfo = null;
+    showReleaseNotes = false;
+    showUnknownInstall = false;
 
-    await manager.checkOfficialPackage();
+    await releaseManager.checkAvailableFirmware();
     render();
     if (!dialogEl.open) dialogEl.showModal();
   }
@@ -151,11 +169,48 @@ export function createFirmwareDialogController({
     if (dialogEl?.open) dialogEl.close();
   }
 
-  async function handleSelectPortAndVerify() {
+  async function prepareCatalogPackageAndSelectPort({ forceFull = false } = {}) {
     errorInfo = null;
-    const pkg = manager.getLoadedPackage();
-    if (!pkg || !pkg.validation.valid) {
-      errorInfo = { code: 'INVALID_PACKAGE', message: 'Sélectionne d’abord un paquet de firmware valide.' };
+    const entry = releaseManager.getActiveEntry();
+    if (!entry) {
+      errorInfo = { code: 'NO_PACKAGE', message: 'Le firmware n’est pas disponible actuellement.' };
+      render();
+      return;
+    }
+
+    step = 'preparing';
+    downloadPercent = 0;
+    render();
+
+    try {
+      const pkg = await releaseManager.downloadEntryPackage(entry, {
+        onProgress: ({ percent }) => {
+          downloadPercent = percent;
+          render();
+        },
+      });
+      if (!pkg.validation.valid) {
+        throw new Error(pkg.validation.errors.join(' '));
+      }
+      activePackage = pkg;
+      const appState = getAppState();
+      const hasCompatibleInstalled =
+        appState?.connectionState === 'connected' && appState?.deviceInfo?.firmware === 'VoiceKit-Studio';
+      flashMode = forceFull || (pkg.manifest.packageType === 'full' && !hasCompatibleInstalled) ? 'full' : 'update';
+      addLog(`Firmware v${pkg.manifest.firmwareVersion} prêt et vérifié (SHA-256).`);
+      await beginGuidedPortSelection();
+    } catch (err) {
+      errorInfo = { code: 'DOWNLOAD_ERROR', message: err.message || 'Impossible de préparer le firmware.' };
+      step = 'home';
+      render();
+    }
+  }
+
+  async function beginGuidedPortSelection() {
+    errorInfo = null;
+    if (!activePackage || !activePackage.validation.valid) {
+      errorInfo = { code: 'INVALID_PACKAGE', message: 'Aucun firmware valide n’est prêt.' };
+      step = 'home';
       render();
       return;
     }
@@ -163,14 +218,14 @@ export function createFirmwareDialogController({
     if (!flasher.isWebSerialAvailable()) {
       errorInfo = {
         code: 'WEB_SERIAL_UNAVAILABLE',
-        message: 'Web Serial API indisponible. Ouvre VoiceKit Studio dans Google Chrome ou Microsoft Edge sur Windows 11.',
+        message: 'Ouvre VoiceKit Studio dans Google Chrome ou Microsoft Edge pour installer le firmware.',
       };
+      step = 'home';
       render();
       return;
     }
 
     try {
-      // Libérer proprement le port VoiceKit Studio si connecté
       await coordinator.acquireForFlasher({
         serialClient,
         onStopVoice,
@@ -195,12 +250,12 @@ export function createFirmwareDialogController({
       });
 
       detectedChip = probe.chipName;
-      const compat = checkChipCompatibility(detectedChip, pkg.manifest);
+      const compat = checkChipCompatibility(detectedChip, activePackage.manifest);
       if (!compat.compatible) {
         await flasher.disconnect();
         coordinator.releaseFromFlasher();
         errorInfo = { code: 'WRONG_CHIP', message: compat.reason };
-        step = 'connect_port';
+        step = 'home';
         render();
         return;
       }
@@ -212,27 +267,26 @@ export function createFirmwareDialogController({
       coordinator.releaseFromFlasher();
       errorInfo = mapFlashError(err);
       addLog(`Erreur : ${errorInfo.message}`);
-      step = 'connect_port';
+      step = 'home';
       render();
     }
   }
 
   async function handleStartFlash() {
-    const pkg = manager.getLoadedPackage();
-    if (!pkg || !pkg.validation.valid || !boardConfirmed) return;
+    if (!activePackage || !activePackage.validation.valid || !boardConfirmed) return;
 
     errorInfo = null;
     step = 'flashing';
     currentPhase = 'prepare';
     progressPercent = 0;
     writtenBytes = 0;
-    totalBytes = getTotalPackageSize(pkg.manifest);
+    totalBytes = getTotalPackageSize(activePackage.manifest);
     render();
 
     try {
       const result = await flasher.flashPackage({
-        manifest: pkg.manifest,
-        fileMap: pkg.fileMap,
+        manifest: activePackage.manifest,
+        fileMap: activePackage.fileMap,
         mode: flashMode,
         onPhase: (phaseId, label) => {
           currentPhase = phaseId;
@@ -251,27 +305,26 @@ export function createFirmwareDialogController({
       coordinator.releaseFromFlasher();
       step = 'done';
       reconnectStatus = 'waiting';
-      addLog(`Écriture et vérification réussies (${result.writtenBytes} octets). Attente du redémarrage…`);
+      addLog(`Installation vérifiée (${result.writtenBytes} octets). Redémarrage du CoreS3…`);
       render();
 
-      // Attendre le redémarrage du CoreS3 puis tenter la reconnexion au protocole normal
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, 2600));
       try {
         const info = await onReconnectAfterFlash(result.port);
         reconnectedDeviceInfo = info;
         reconnectStatus = 'connected';
-        addLog(`Reconnexion réussie : ${info.firmware} v${info.version} (VoiceKit v${info.voiceKitVersion}).`);
+        addLog(`CoreS3 reconnecté : v${info.version}.`);
       } catch (reconnErr) {
         reconnectStatus = 'port_changed';
-        addLog(`Reconnexion automatique impossible (${reconnErr.message}). Sélectionne le port USB si Windows l’a réassigné.`);
+        addLog(`Reconnexion manuelle nécessaire (${reconnErr.message}).`);
       }
       render();
     } catch (err) {
       await flasher.disconnect();
       coordinator.releaseFromFlasher();
       errorInfo = mapFlashError(err);
-      addLog(`Échec flashage : ${errorInfo.message}`);
-      step = 'connect_port';
+      addLog(`Échec installation : ${errorInfo.message}`);
+      step = 'home';
       render();
     }
   }
@@ -279,28 +332,24 @@ export function createFirmwareDialogController({
   function renderProgressOnly() {
     const bar = dialogEl?.querySelector('.vk-fw-progress-fill');
     const pctEl = dialogEl?.querySelector('.vk-fw-progress-pct');
-    const bytesEl = dialogEl?.querySelector('.vk-fw-progress-bytes');
     if (bar) bar.style.width = `${progressPercent}%`;
     if (pctEl) pctEl.textContent = `${progressPercent} %`;
-    if (bytesEl && totalBytes > 0) {
-      bytesEl.textContent = `${formatBytesSize(writtenBytes)} / ${formatBytesSize(totalBytes)}`;
-    }
   }
 
-  function renderAdvancedSection(pkg) {
+  function renderAdvancedSection(entry) {
     const details = el('details', 'vk-fw-advanced');
-    details.append(el('summary', '', 'Options avancées et journal'));
+    details.append(el('summary', '', 'Options avancées'));
 
-    if (pkg?.manifest) {
-      const m = pkg.manifest;
+    const m = activePackage?.manifest || entry?.manifest || null;
+    if (m) {
       const tech = el('div', 'vk-fw-kv');
       const items = [
         ['Carte cible', m.targetBoard || '—'],
-        ['Processeur cible', m.targetChip || '—'],
+        ['Processeur', detectedChip || m.targetChip || 'ESP32-S3'],
+        ['Version VoiceKit', m.voiceKitVersion ? `v${m.voiceKitVersion}` : '—'],
+        ['Taille totale', formatBytesSize(getTotalPackageSize(m))],
         ['Flash', `${m.flashSize || '—'} · ${m.flashMode || '—'} · ${m.flashFreq || '—'}`],
         ['Partitions', m.partitionScheme || '—'],
-        ['Catégorie', m.category === 'personal' ? 'Personnel (local)' : 'Distribution'],
-        ['Type paquet', m.packageType === 'full' ? 'Installation complète' : 'Mise à jour'],
       ];
       items.forEach(([k, v]) => {
         const item = el('div', 'vk-fw-kv-item');
@@ -324,6 +373,25 @@ export function createFirmwareDialogController({
       }
     }
 
+    const devActions = el('div', 'vk-fw-actions');
+    const localDirBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark vk-btn-sm', 'Installer un dossier local…');
+    localDirBtn.type = 'button';
+    localDirBtn.addEventListener('click', () => dirInput.click());
+
+    const localFilesBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark vk-btn-sm', 'Sélectionner des fichiers…');
+    localFilesBtn.type = 'button';
+    localFilesBtn.addEventListener('click', () => filesInput.click());
+
+    const appState = getAppState();
+    devActions.append(localDirBtn, localFilesBtn);
+    if (appState?.connectionState === 'connected' && typeof onExportBackup === 'function') {
+      const backupBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark vk-btn-sm', 'Exporter mes réglages');
+      backupBtn.type = 'button';
+      backupBtn.addEventListener('click', () => onExportBackup());
+      devActions.append(backupBtn);
+    }
+    details.append(devActions);
+
     const helpBox = el('div', 'vk-fw-help-box');
     helpBox.append(el('strong', '', 'Mode téléchargement manuel M5Stack CoreS3 :'));
     const ol = el('ol', 'vk-fw-steps-list');
@@ -331,9 +399,160 @@ export function createFirmwareDialogController({
     helpBox.append(ol);
     details.append(helpBox);
 
-    const logBox = el('pre', 'vk-fw-log', flashLogs.length ? flashLogs.join('\n') : 'Aucune trace pour le moment.');
-    details.append(logBox);
+    if (flashLogs.length > 0) {
+      details.append(el('pre', 'vk-fw-log', flashLogs.join('\n')));
+    }
     return details;
+  }
+
+  function renderHomeStep(body, appState, entry) {
+    const viewCase = resolveFirmwareViewCase({
+      connected: appState?.connectionState === 'connected',
+      deviceInfo: appState?.deviceInfo,
+      availableManifest: entry?.manifest || null,
+    });
+
+    if (viewCase.caseId === 'up_to_date') {
+      body.append(el('p', 'vk-fw-hero-status is-good', '✓ Ton CoreS3 est à jour.'));
+      body.append(el('p', 'vk-fw-version-line', `Version installée : v${viewCase.installedVersion}`));
+
+      const actionsRow = el('div', 'vk-fw-actions');
+      const closeBtn = el('button', 'vk-btn-primary', 'Fermer');
+      closeBtn.type = 'button';
+      closeBtn.addEventListener('click', () => close());
+      actionsRow.append(closeBtn);
+      body.append(actionsRow);
+
+      const secondaryRow = el('div', 'vk-fw-links');
+      const reinstallBtn = el('button', 'vk-link-btn', '▸ Réinstaller le firmware');
+      reinstallBtn.type = 'button';
+      reinstallBtn.addEventListener('click', () => prepareCatalogPackageAndSelectPort());
+      secondaryRow.append(reinstallBtn);
+      body.append(secondaryRow);
+      return;
+    }
+
+    if (viewCase.caseId === 'update_available') {
+      body.append(el('p', 'vk-fw-hero-status is-update', 'Une mise à jour est disponible.'));
+      body.append(
+        el(
+          'p',
+          'vk-fw-version-line',
+          `Version installée : v${viewCase.installedVersion}  ·  Nouvelle version : v${viewCase.availableVersion}`
+        )
+      );
+
+      if (viewCase.isUpgradeFromLegacy) {
+        const legacyNote = el('div', 'vk-fw-alert is-warn');
+        legacyNote.append(
+          el(
+            'p',
+            '',
+            'Tes réglages compatibles seront conservés. Après le redémarrage, l’assistant te proposera de configurer ton Wi-Fi et ta clé API.'
+          )
+        );
+        body.append(legacyNote);
+      }
+
+      const actionsRow = el('div', 'vk-fw-actions');
+      const updateBtn = el('button', 'vk-btn-primary', 'Mettre à jour le CoreS3');
+      updateBtn.type = 'button';
+      updateBtn.addEventListener('click', () => prepareCatalogPackageAndSelectPort());
+      actionsRow.append(updateBtn);
+      body.append(actionsRow);
+
+      const notes = entry?.manifest?.releaseNotes;
+      if (Array.isArray(notes) && notes.length > 0) {
+        const secondaryRow = el('div', 'vk-fw-links');
+        const notesBtn = el(
+          'button',
+          'vk-link-btn',
+          showReleaseNotes ? '▾ Masquer les nouveautés' : '▸ Découvrir les nouveautés'
+        );
+        notesBtn.type = 'button';
+        notesBtn.addEventListener('click', () => {
+          showReleaseNotes = !showReleaseNotes;
+          render();
+        });
+        secondaryRow.append(notesBtn);
+        body.append(secondaryRow);
+
+        if (showReleaseNotes) {
+          const ul = el('ul', 'vk-fw-notes-list');
+          notes.forEach((n) => ul.append(el('li', '', n)));
+          body.append(ul);
+        }
+      }
+      return;
+    }
+
+    if (viewCase.caseId === 'first_install') {
+      body.append(el('p', 'vk-fw-hero-status', 'Installer VoiceKit sur ton CoreS3'));
+      body.append(el('p', 'vk-fw-version-line', 'Branche ton CoreS3 avec un câble USB.'));
+
+      const actionsRow = el('div', 'vk-fw-actions');
+      const installBtn = el('button', 'vk-btn-primary', 'Installer VoiceKit');
+      installBtn.type = 'button';
+      installBtn.addEventListener('click', () => prepareCatalogPackageAndSelectPort({ forceFull: true }));
+      actionsRow.append(installBtn);
+      body.append(actionsRow);
+      return;
+    }
+
+    if (viewCase.caseId === 'unknown_version') {
+      body.append(el('p', 'vk-fw-hero-status is-warn', 'La version installée n’a pas pu être identifiée.'));
+      body.append(
+        el(
+          'p',
+          'vk-fw-version-line',
+          'Vérifie que ton CoreS3 est bien branché, ou lance une installation volontaire.'
+        )
+      );
+
+      const actionsRow = el('div', 'vk-fw-actions');
+      const recheckBtn = el('button', 'vk-btn-primary', 'Vérifier à nouveau');
+      recheckBtn.type = 'button';
+      recheckBtn.addEventListener('click', async () => {
+        if (typeof onRecheckConnectedVersion === 'function') {
+          await onRecheckConnectedVersion();
+        }
+        await refreshCatalog();
+      });
+      actionsRow.append(recheckBtn);
+
+      if (!showUnknownInstall) {
+        const forceLink = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Installer VoiceKit quand même');
+        forceLink.type = 'button';
+        forceLink.addEventListener('click', () => {
+          showUnknownInstall = true;
+          render();
+        });
+        actionsRow.append(forceLink);
+      } else {
+        const confirmInstall = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Confirmer l’installation');
+        confirmInstall.type = 'button';
+        confirmInstall.addEventListener('click', () => prepareCatalogPackageAndSelectPort({ forceFull: true }));
+        actionsRow.append(confirmInstall);
+      }
+      body.append(actionsRow);
+      return;
+    }
+
+    // Cas E : Firmware indisponible
+    body.append(el('p', 'vk-fw-hero-status is-warn', 'Le firmware n’est pas disponible actuellement.'));
+    body.append(
+      el(
+        'p',
+        'vk-fw-version-line',
+        'Vérifie ta connexion Internet ou réessaie dans un instant.'
+      )
+    );
+    const actionsRow = el('div', 'vk-fw-actions');
+    const retryBtn = el('button', 'vk-btn-primary', 'Réessayer');
+    retryBtn.type = 'button';
+    retryBtn.addEventListener('click', () => refreshCatalog());
+    actionsRow.append(retryBtn);
+    body.append(actionsRow);
   }
 
   function render() {
@@ -341,11 +560,10 @@ export function createFirmwareDialogController({
     dialogEl.replaceChildren();
 
     const appState = getAppState();
-    const pkg = manager.getLoadedPackage();
-    const official = manager.getOfficialManifest();
+    const entry = releaseManager.getActiveEntry();
 
     const header = el('div', 'vk-fw-head');
-    header.append(el('h2', 'vk-fw-title', 'Installer ou mettre à jour VoiceKit'));
+    header.append(el('h2', 'vk-fw-title', 'Firmware du CoreS3'));
     if (!isCriticalWriteActive()) {
       const closeBtn = el('button', 'vk-fw-close', '✕');
       closeBtn.type = 'button';
@@ -354,44 +572,6 @@ export function createFirmwareDialogController({
       header.append(closeBtn);
     }
     dialogEl.append(header);
-
-    // Synthèse appareil & paquet
-    const infoGrid = el('div', 'vk-fw-kv');
-    const installedVer =
-      appState?.connectionState === 'connected' && appState?.deviceInfo?.version
-        ? `v${appState.deviceInfo.version}`
-        : 'Non détectée';
-    const availableVer = pkg?.manifest?.firmwareVersion
-      ? `v${pkg.manifest.firmwareVersion}`
-      : official?.firmwareVersion
-      ? `v${official.firmwareVersion}`
-      : 'Aucun paquet sélectionné';
-    const vkVer = pkg?.manifest?.voiceKitVersion
-      ? `v${pkg.manifest.voiceKitVersion}`
-      : official?.voiceKitVersion
-      ? `v${official.voiceKitVersion}`
-      : '—';
-    const sizeText = pkg?.manifest ? formatBytesSize(getTotalPackageSize(pkg.manifest)) : '—';
-    const compatText = pkg
-      ? pkg.validation.valid
-        ? 'Compatible CoreS3 (SHA-256 vérifié)'
-        : 'Paquet invalide'
-      : 'En attente de paquet';
-
-    [
-      ['Appareil', 'M5Stack CoreS3'],
-      ['Processeur détecté', detectedChip || 'Non vérifié'],
-      ['Version installée', installedVer],
-      ['Firmware disponible', availableVer],
-      ['Version VoiceKit', vkVer],
-      ['Taille du firmware', sizeText],
-      ['Compatibilité', compatText],
-    ].forEach(([k, v]) => {
-      const item = el('div', 'vk-fw-kv-item');
-      item.append(el('span', 'vk-fw-kv-k', k), el('strong', 'vk-fw-kv-v', v));
-      infoGrid.append(item);
-    });
-    dialogEl.append(infoGrid);
 
     if (errorInfo) {
       const errBox = el('div', 'vk-fw-alert is-error');
@@ -404,158 +584,32 @@ export function createFirmwareDialogController({
       dialogEl.append(errBox);
     }
 
-    if (pkg?.validation?.warnings?.length) {
-      pkg.validation.warnings.forEach((w) => {
-        const warnBox = el('div', 'vk-fw-alert is-warn');
-        warnBox.append(el('p', '', w));
-        dialogEl.append(warnBox);
-      });
-    }
-
-    // Contenu de l'étape courante
     const body = el('div', 'vk-fw-body');
 
-    if (step === 'select_package') {
-      body.append(
-        el(
-          'p',
-          'vk-fw-step-text',
-          'Étape 1 — Branche ton CoreS3 avec un câble USB de données, puis sélectionne un paquet de firmware compatible.'
-        )
-      );
-
-      if (!official && !pkg) {
-        body.append(
-          el(
-            'p',
-            'vk-fw-note',
-            'Aucun firmware officiel générique n’est inclus dans ce dépôt. Pour préparer ton paquet local avec tes identifiants, exécute « npm run firmware:build » puis clique sur « Choisir un paquet local » et sélectionne le dossier généré dans firmware-packages/local/.'
-          )
-        );
-      }
-
-      const actionsRow = el('div', 'vk-fw-actions');
-      const installBtn = el('button', 'vk-btn-primary', 'Installer le firmware');
-      installBtn.type = 'button';
-      installBtn.disabled = !official && !(pkg && pkg.validation.valid);
-      installBtn.addEventListener('click', async () => {
-        if (pkg && pkg.validation.valid) {
-          step = 'connect_port';
-          render();
-        } else if (official) {
-          try {
-            await manager.loadOfficialPackage();
-            step = 'connect_port';
-          } catch (err) {
-            errorInfo = { code: 'OFFICIAL_LOAD_ERROR', message: err.message };
-          }
-          render();
-        }
-      });
-
-      const localDirBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Choisir un paquet local');
-      localDirBtn.type = 'button';
-      localDirBtn.addEventListener('click', () => dirInput.click());
-
-      const localFilesBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Sélectionner des fichiers…');
-      localFilesBtn.type = 'button';
-      localFilesBtn.title = 'Sélectionne manifest.json et les fichiers .bin ensemble.';
-      localFilesBtn.addEventListener('click', () => filesInput.click());
-
-      actionsRow.append(installBtn, localDirBtn, localFilesBtn);
-      body.append(actionsRow);
-    } else if (step === 'connect_port') {
-      body.append(el('p', 'vk-fw-step-text', 'Étape 2 — Sélectionne le port USB de ton CoreS3.'));
-      body.append(
-        el(
-          'p',
-          'vk-fw-note',
-          'VoiceKit Studio libère automatiquement la connexion série active avant de communiquer avec le chargeur de démarrage de l’ESP32-S3.'
-        )
-      );
-
-      if (appState?.connectionState === 'connected') {
-        const backupRow = el('div', 'vk-fw-backup-row');
-        backupRow.append(
-          el(
-            'span',
-            '',
-            'Conseil : sauvegarde tes paramètres exportables avant l’installation (hors secrets).'
-          )
-        );
-        const backupBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark vk-btn-sm', 'Exporter mes paramètres');
-        backupBtn.type = 'button';
-        backupBtn.addEventListener('click', () => onExportBackup());
-        backupRow.append(backupBtn);
-        body.append(backupRow);
-      }
-
-      const actionsRow = el('div', 'vk-fw-actions');
-      const selectPortBtn = el('button', 'vk-btn-primary', 'Sélectionner le CoreS3');
-      selectPortBtn.type = 'button';
-      selectPortBtn.addEventListener('click', () => handleSelectPortAndVerify());
-
-      const backBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Changer de paquet');
-      backBtn.type = 'button';
-      backBtn.addEventListener('click', () => {
-        step = 'select_package';
-        errorInfo = null;
-        render();
-      });
-
-      actionsRow.append(selectPortBtn, backBtn);
-      body.append(actionsRow);
+    if (step === 'home') {
+      renderHomeStep(body, appState, entry);
+    } else if (step === 'preparing') {
+      body.append(el('p', 'vk-fw-hero-status', 'Préparation du firmware…'));
+      body.append(el('p', 'vk-fw-version-line', `Téléchargement et vérification : ${downloadPercent} %`));
     } else if (step === 'verify') {
-      body.append(el('p', 'vk-fw-step-text', 'Étape 3 — Vérification du processeur et du chargeur de démarrage…'));
-      body.append(el('p', 'vk-fw-note', 'Connexion à l’ESP32-S3 en cours. Ne débranche pas le câble USB.'));
+      body.append(el('p', 'vk-fw-hero-status', 'Identification de ton CoreS3…'));
+      body.append(el('p', 'vk-fw-version-line', 'Laisse ton CoreS3 branché pendant la vérification.'));
     } else if (step === 'confirm') {
-      body.append(el('p', 'vk-fw-step-text', 'Étape 4 — Confirme le modèle et le type d’installation.'));
+      const targetVer = activePackage?.manifest?.firmwareVersion || '';
+      body.append(el('p', 'vk-fw-hero-status', `Prêt à installer VoiceKit v${targetVer}`));
 
-      // Choix Mise à jour vs Installation complète
-      const modeBox = el('div', 'vk-fw-mode-box');
-      const canFull = pkg?.manifest?.packageType === 'full';
-
-      const updLabel = el('label', 'vk-fw-radio');
-      const updRadio = document.createElement('input');
-      updRadio.type = 'radio';
-      updRadio.name = 'fw-mode';
-      updRadio.value = 'update';
-      updRadio.checked = flashMode === 'update';
-      updRadio.addEventListener('change', () => {
-        flashMode = 'update';
-        render();
-      });
-      updLabel.append(
-        updRadio,
-        el('span', '', 'Mise à jour (recommandé si VoiceKit est déjà installé — préserve tes réglages NVS)')
-      );
-      modeBox.append(updLabel);
-
-      const fullLabel = el('label', 'vk-fw-radio');
-      const fullRadio = document.createElement('input');
-      fullRadio.type = 'radio';
-      fullRadio.name = 'fw-mode';
-      fullRadio.value = 'full';
-      fullRadio.disabled = !canFull;
-      fullRadio.checked = flashMode === 'full';
-      fullRadio.addEventListener('change', () => {
-        flashMode = 'full';
-        render();
-      });
-      fullLabel.append(
-        fullRadio,
+      const consequence = el('div', 'vk-fw-alert is-warn');
+      consequence.append(
         el(
-          'span',
+          'p',
           '',
-          canFull
-            ? 'Installation complète (carte vierge — écrit bootloader, partitions, OTA et firmware ; conservation NVS non garantie)'
-            : 'Installation complète (indisponible : ce paquet est une mise à jour uniquement)'
+          flashMode === 'update'
+            ? 'Le firmware actuel sera remplacé. Tes réglages compatibles seront conservés.'
+            : 'Installation complète sur ton CoreS3. Les réglages précédents peuvent être réinitialisés.'
         )
       );
-      modeBox.append(fullLabel);
-      body.append(modeBox);
+      body.append(consequence);
 
-      // Confirmation explicite du modèle CoreS3 (car le chip ID identifie seulement ESP32-S3)
       const confirmBoardLabel = el('label', 'vk-fw-checkbox');
       const boardCb = document.createElement('input');
       boardCb.type = 'checkbox';
@@ -566,20 +620,12 @@ export function createFirmwareDialogController({
       });
       confirmBoardLabel.append(
         boardCb,
-        el(
-          'span',
-          '',
-          `Processeur ${detectedChip} détecté. Je confirme que l’appareil branché est bien un M5Stack CoreS3.`
-        )
+        el('span', '', 'Je confirme que l’appareil branché est bien un M5Stack CoreS3.')
       );
       body.append(confirmBoardLabel);
 
-      const warn = el('div', 'vk-fw-alert is-warn');
-      warn.append(el('p', '', 'Le firmware actuellement installé sera remplacé.'));
-      body.append(warn);
-
       const actionsRow = el('div', 'vk-fw-actions');
-      const goBtn = el('button', 'vk-btn-primary', 'Installer maintenant');
+      const goBtn = el('button', 'vk-btn-primary', 'Confirmer l’installation');
       goBtn.type = 'button';
       goBtn.disabled = !boardConfirmed;
       goBtn.addEventListener('click', () => handleStartFlash());
@@ -591,16 +637,11 @@ export function createFirmwareDialogController({
       actionsRow.append(goBtn, cancelBtn);
       body.append(actionsRow);
     } else if (step === 'flashing') {
-      body.append(el('p', 'vk-fw-step-text', 'Étape 5 — Installation en cours…'));
-      const warn = el('div', 'vk-fw-alert is-warn');
-      warn.append(el('p', '', 'Ne débranche pas le câble USB et ne ferme pas cet onglet pendant l’écriture.'));
-      body.append(warn);
+      body.append(el('p', 'vk-fw-hero-status', 'Installation de VoiceKit'));
+      body.append(el('p', 'vk-fw-version-line', 'Laisse ton CoreS3 branché pendant l’installation.'));
 
       const progHead = el('div', 'vk-fw-progress-head');
-      progHead.append(
-        el('strong', 'vk-fw-progress-pct', `${progressPercent} %`),
-        el('span', 'vk-fw-progress-bytes', totalBytes > 0 ? `${formatBytesSize(writtenBytes)} / ${formatBytesSize(totalBytes)}` : '')
-      );
+      progHead.append(el('strong', 'vk-fw-progress-pct', `${progressPercent} %`));
       const progTrack = el('div', 'vk-fw-progress-track');
       const progFill = el('div', 'vk-fw-progress-fill');
       progFill.style.width = `${progressPercent}%`;
@@ -608,42 +649,35 @@ export function createFirmwareDialogController({
       body.append(progHead, progTrack);
 
       const phaseList = el('ul', 'vk-fw-phases');
-      const curIdx = PHASE_STEPS.findIndex((p) => p.id === currentPhase);
-      PHASE_STEPS.forEach((p, idx) => {
+      const curIdx = GUIDED_PHASES.findIndex((p) => p.id === currentPhase);
+      GUIDED_PHASES.forEach((p, idx) => {
         const statusCls = idx < curIdx ? 'is-done' : idx === curIdx ? 'is-active' : '';
-        const li = el('li', statusCls, `${idx < curIdx ? '✓ ' : idx === curIdx ? '▸ ' : '○ '}${p.label}`);
-        phaseList.append(li);
+        phaseList.append(
+          el('li', statusCls, `${idx < curIdx ? '✓ ' : idx === curIdx ? '▸ ' : '○ '}${p.label}`)
+        );
       });
       body.append(phaseList);
     } else if (step === 'done') {
-      body.append(el('p', 'vk-fw-step-text', 'Étape 6 — Installation terminée. Ton CoreS3 va redémarrer.'));
-
-      const writeOk = el('div', 'vk-fw-alert is-success');
-      writeOk.append(el('p', '', 'Écriture et vérification du firmware réussies.'));
-      body.append(writeOk);
+      body.append(el('p', 'vk-fw-hero-status is-good', '✓ Installation terminée'));
 
       if (reconnectStatus === 'waiting') {
-        body.append(el('p', 'vk-fw-note', 'Reconnexion automatique au protocole VoiceKit Studio en cours…'));
+        body.append(el('p', 'vk-fw-version-line', 'Ton CoreS3 redémarre et se reconnecte…'));
       } else if (reconnectStatus === 'connected' && reconnectedDeviceInfo) {
-        const recOk = el('div', 'vk-fw-alert is-success');
-        recOk.append(
+        body.append(
           el(
             'p',
-            '',
-            `Reconnexion au firmware réussie : ${reconnectedDeviceInfo.firmware} v${reconnectedDeviceInfo.version} (VoiceKit v${reconnectedDeviceInfo.voiceKitVersion}).`
+            'vk-fw-version-line',
+            `Ton CoreS3 fonctionne maintenant avec VoiceKit v${reconnectedDeviceInfo.version}.`
           )
         );
-        body.append(recOk);
-      } else if (reconnectStatus === 'port_changed' || reconnectStatus === 'failed') {
-        const recWarn = el('div', 'vk-fw-alert is-warn');
-        recWarn.append(
+      } else {
+        body.append(
           el(
             'p',
-            '',
-            'L’écriture a réussi, mais le port USB a peut-être changé après le redémarrage. Sélectionne le port du CoreS3 pour te reconnecter.'
+            'vk-fw-version-line',
+            'Ton CoreS3 a redémarré. Clique sur Reconnecter si Windows a changé le port USB.'
           )
         );
-        body.append(recWarn);
       }
 
       const actionsRow = el('div', 'vk-fw-actions');
@@ -664,6 +698,14 @@ export function createFirmwareDialogController({
           render();
         });
         actionsRow.append(recBtn);
+      } else if (reconnectedDeviceInfo?.setupRequired && typeof onOpenSetupWizard === 'function') {
+        const setupBtn = el('button', 'vk-btn-primary', 'Configurer mon assistant');
+        setupBtn.type = 'button';
+        setupBtn.addEventListener('click', async () => {
+          await close();
+          onOpenSetupWizard();
+        });
+        actionsRow.append(setupBtn);
       }
 
       const doneBtn = el('button', 'vk-btn-ghost vk-fw-btn-dark', 'Fermer');
@@ -674,11 +716,13 @@ export function createFirmwareDialogController({
     }
 
     dialogEl.append(body);
-    dialogEl.append(renderAdvancedSection(pkg));
+    dialogEl.append(renderAdvancedSection(entry));
   }
 
   return {
     open,
     close,
+    refreshCatalog,
+    getActiveCatalogEntry: () => releaseManager.getActiveEntry(),
   };
 }

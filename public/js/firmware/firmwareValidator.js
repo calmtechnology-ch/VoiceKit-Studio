@@ -199,7 +199,7 @@ export function validateManifestStructure(manifest) {
     );
   } else if (manifest.category === 'distribution') {
     warnings.push(
-      'Firmware générique sans identifiants Wi-Fi/API : un mécanisme de configuration des identifiants est requis avant utilisation autonome.'
+      'Firmware générique sans identifiants Wi-Fi/API : configure ton Wi-Fi et ta clé API après l’installation.'
     );
   }
 

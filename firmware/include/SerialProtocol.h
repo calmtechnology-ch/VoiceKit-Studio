@@ -5,7 +5,9 @@
 #include <functional>
 #include "AppConfig.h"
 #include "ConfigManager.h"
+#include "CredentialsManager.h"
 #include "Diagnostics.h"
+#include "SetupManager.h"
 #include "VoiceController.h"
 
 namespace vkstudio {
@@ -14,7 +16,9 @@ class SerialProtocol {
  public:
   void begin(ConfigManager* configManager,
              VoiceController* voiceController,
-             Diagnostics* diagnostics);
+             Diagnostics* diagnostics,
+             CredentialsManager* credentialsManager = nullptr,
+             SetupManager* setupManager = nullptr);
 
   void poll();
   void emitEvent(const char* eventName, std::function<void(JsonObject)> fillData);
@@ -28,6 +32,8 @@ class SerialProtocol {
   ConfigManager* configManager_ = nullptr;
   VoiceController* voiceController_ = nullptr;
   Diagnostics* diagnostics_ = nullptr;
+  CredentialsManager* credentialsManager_ = nullptr;
+  SetupManager* setupManager_ = nullptr;
 
   String rxBuffer_;
   bool discardUntilNewline_ = false;

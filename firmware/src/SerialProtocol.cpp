@@ -1,15 +1,33 @@
 #include "SerialProtocol.h"
+#include <esp_system.h>
 #include "ProfileManager.h"
 #include "Version.h"
 
 namespace vkstudio {
 
+namespace {
+
+String buildDeviceId() {
+  uint64_t mac = ESP.getEfuseMac();
+  char buf[20];
+  snprintf(buf, sizeof(buf), "cores3-%04x%08x",
+           static_cast<unsigned int>((mac >> 32) & 0xFFFF),
+           static_cast<unsigned int>(mac & 0xFFFFFFFF));
+  return String(buf);
+}
+
+}  // namespace
+
 void SerialProtocol::begin(ConfigManager* configManager,
                            VoiceController* voiceController,
-                           Diagnostics* diagnostics) {
+                           Diagnostics* diagnostics,
+                           CredentialsManager* credentialsManager,
+                           SetupManager* setupManager) {
   configManager_ = configManager;
   voiceController_ = voiceController;
   diagnostics_ = diagnostics;
+  credentialsManager_ = credentialsManager;
+  setupManager_ = setupManager;
   rxBuffer_.reserve(512);
   discardUntilNewline_ = false;
 }
@@ -133,9 +151,12 @@ void SerialProtocol::processLine(const String& line) {
       d["version"] = kFirmwareVersion;
       d["voiceKitVersion"] = kVoiceKitExpectedVersion;
       d["board"] = kBoardName;
+      d["buildVariant"] = kFirmwareBuildVariant;
+      d["deviceId"] = buildDeviceId();
       d["protocolVersion"] = kProtocolVersion;
       d["schemaVersion"] = kConfigSchemaVersion;
       d["hasSaved"] = configManager_->hasSavedConfig();
+      d["setupRequired"] = setupManager_ ? setupManager_->isSetupRequired() : false;
     });
     return;
   }
@@ -406,6 +427,191 @@ void SerialProtocol::processLine(const String& line) {
       d["async"] = asyncReconnect;
       JsonObject active = d["active"].to<JsonObject>();
       ProfileManager::writeToJson(configManager_->getActiveConfig(), active);
+    });
+    return;
+  }
+
+  // --- Commandes de configuration et identifiants v0.4.0 ---
+
+  if (strcmp(cmd, "get_setup_status") == 0) {
+    if (!setupManager_) {
+      sendError(id, "get_setup_status", "UNSUPPORTED", "Gestionnaire de configuration indisponible.");
+      return;
+    }
+    sendOk(id, "get_setup_status", [this](JsonObject d) {
+      setupManager_->writeSetupStatusJson(d);
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "scan_wifi") == 0) {
+    if (!setupManager_) {
+      sendError(id, "scan_wifi", "UNSUPPORTED", "Scan Wi-Fi indisponible.");
+      return;
+    }
+    String errCode, errMsg;
+    if (!setupManager_->startWifiScan(errCode, errMsg)) {
+      sendError(id, "scan_wifi", errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, "scan_wifi", [](JsonObject d) {
+      d["accepted"] = true;
+      d["async"] = true;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "test_wifi") == 0 || strcmp(cmd, "configure_wifi") == 0) {
+    if (!setupManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Configuration Wi-Fi indisponible.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>()) {
+      sendError(id, cmd, "INVALID_ARGS", "Parametres Wi-Fi manquants.");
+      return;
+    }
+    const bool saveOnSuccess = (strcmp(cmd, "configure_wifi") == 0);
+    String ssid = req["data"]["ssid"] | "";
+    String password = req["data"]["password"] | "";
+    bool keepExisting = req["data"]["keepExistingPassword"] | false;
+    ssid.trim();
+
+    String errCode, errMsg;
+    if (!setupManager_->startWifiTest(ssid, password, saveOnSuccess, keepExisting, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [saveOnSuccess](JsonObject d) {
+      d["accepted"] = true;
+      d["async"] = true;
+      d["willSave"] = saveOnSuccess;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "test_provider") == 0 || strcmp(cmd, "configure_provider") == 0) {
+    if (!setupManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Configuration du service IA indisponible.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>()) {
+      sendError(id, cmd, "INVALID_ARGS", "Parametres du service IA manquants.");
+      return;
+    }
+    const bool saveOnSuccess = (strcmp(cmd, "configure_provider") == 0);
+    String provider = req["data"]["provider"] | "";
+    String apiKey = req["data"]["apiKey"] | "";
+    bool skipTest = req["data"]["skipTest"] | false;
+
+    String errCode, errMsg;
+    if (saveOnSuccess && skipTest && credentialsManager_) {
+      if (!setupManager_->isUsbConfigAuthorized()) {
+        setupManager_->requestPhysicalAuthorization("Enregistrement de la cle API");
+        sendError(id, cmd, "AUTH_REQUIRED", "Touche Autoriser sur l'ecran du CoreS3 pour confirmer.");
+        return;
+      }
+      if (!credentialsManager_->saveProviderKey(provider, apiKey, errCode, errMsg)) {
+        sendError(id, cmd, errCode.c_str(), errMsg);
+        return;
+      }
+      voiceController_->updateCredentials(credentialsManager_->isWifiConfigured(),
+                                          credentialsManager_->getWifiSsid(),
+                                          credentialsManager_->getGeminiApiKey(),
+                                          credentialsManager_->getOpenAiApiKey());
+      sendOk(id, cmd, [this](JsonObject d) {
+        d["saved"] = true;
+        d["async"] = false;
+        setupManager_->writeSetupStatusJson(d);
+      });
+      return;
+    }
+
+    if (!setupManager_->startProviderTest(provider, apiKey, saveOnSuccess, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [saveOnSuccess](JsonObject d) {
+      d["accepted"] = true;
+      d["async"] = true;
+      d["willSave"] = saveOnSuccess;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "clear_provider") == 0) {
+    if (!credentialsManager_ || !setupManager_) {
+      sendError(id, "clear_provider", "UNSUPPORTED", "Suppression de cle indisponible.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>() || !req["data"]["provider"].is<const char*>()) {
+      sendError(id, "clear_provider", "INVALID_ARGS", "Fournisseur manquant.");
+      return;
+    }
+    if (!setupManager_->isUsbConfigAuthorized()) {
+      setupManager_->requestPhysicalAuthorization("Suppression d'une cle API");
+      sendError(id, "clear_provider", "AUTH_REQUIRED", "Touche Autoriser sur l'ecran du CoreS3 pour confirmer.");
+      return;
+    }
+    String provider = req["data"]["provider"].as<const char*>();
+    String errCode, errMsg;
+    if (!credentialsManager_->clearProviderKey(provider, errCode, errMsg)) {
+      sendError(id, "clear_provider", errCode.c_str(), errMsg);
+      return;
+    }
+    voiceController_->updateCredentials(credentialsManager_->isWifiConfigured(),
+                                        credentialsManager_->getWifiSsid(),
+                                        credentialsManager_->getGeminiApiKey(),
+                                        credentialsManager_->getOpenAiApiKey());
+    sendOk(id, "clear_provider", [this](JsonObject d) {
+      d["cleared"] = true;
+      setupManager_->writeSetupStatusJson(d);
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "clear_credentials") == 0) {
+    if (!credentialsManager_ || !setupManager_) {
+      sendError(id, "clear_credentials", "UNSUPPORTED", "Reinitialisation des identifiants indisponible.");
+      return;
+    }
+    if (!setupManager_->isUsbConfigAuthorized()) {
+      setupManager_->requestPhysicalAuthorization("Effacement des identifiants");
+      sendError(id, "clear_credentials", "AUTH_REQUIRED", "Touche Autoriser sur l'ecran du CoreS3 pour confirmer.");
+      return;
+    }
+    bool includeConfig = false;
+    if (req["data"].is<JsonObjectConst>() && req["data"]["includeConfig"].is<bool>()) {
+      includeConfig = req["data"]["includeConfig"].as<bool>();
+    }
+
+    String errCode, errMsg;
+    if (!credentialsManager_->clearAllCredentials(errCode, errMsg)) {
+      sendError(id, "clear_credentials", errCode.c_str(), errMsg);
+      return;
+    }
+    setupManager_->disconnectWifi();
+    voiceController_->updateCredentials(false, "", "", "");
+
+    if (includeConfig) {
+      configManager_->resetDefaults(true, errCode, errMsg);
+    }
+
+    sendOk(id, "clear_credentials", [this, includeConfig](JsonObject d) {
+      d["cleared"] = true;
+      d["configReset"] = includeConfig;
+      setupManager_->writeSetupStatusJson(d);
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "restart_device") == 0) {
+    if (!setupManager_) {
+      sendError(id, "restart_device", "UNSUPPORTED", "Redemarrage indisponible.");
+      return;
+    }
+    setupManager_->scheduleRestart(350);
+    sendOk(id, "restart_device", [](JsonObject d) {
+      d["restarting"] = true;
     });
     return;
   }

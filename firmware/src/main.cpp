@@ -1,23 +1,23 @@
 #include <Arduino.h>
 #include <M5Unified.h>
 
-// Inclure secrets.h et résoudre les alias GEMINI_KEY / OPENAI_KEY AVANT
-// VoiceController.h (qui inclut VoiceKit/VoiceHubConfig.h, lequel définit
-// GEMINI_API_KEY à "" si non encore défini).
+// En mode générique (VOICEKIT_GENERIC_FIRMWARE), exclure explicitement secrets.h
+// et secrets.example.h même si secrets.h existe sur le poste du développeur.
+#ifdef VOICEKIT_GENERIC_FIRMWARE
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#define GEMINI_API_KEY ""
+#define OPENAI_API_KEY ""
+#else
 #if __has_include("secrets.h")
 #include "secrets.h"
-#else
-#include "secrets.example.h"
 #endif
-
 #ifndef WIFI_SSID
 #define WIFI_SSID ""
 #endif
-
 #ifndef WIFI_PASSWORD
 #define WIFI_PASSWORD ""
 #endif
-
 #ifndef GEMINI_API_KEY
 #ifdef GEMINI_KEY
 #define GEMINI_API_KEY GEMINI_KEY
@@ -25,7 +25,6 @@
 #define GEMINI_API_KEY ""
 #endif
 #endif
-
 #ifndef OPENAI_API_KEY
 #ifdef OPENAI_KEY
 #define OPENAI_API_KEY OPENAI_KEY
@@ -33,24 +32,38 @@
 #define OPENAI_API_KEY ""
 #endif
 #endif
+#endif
 
 #include "AppConfig.h"
 #include "ConfigManager.h"
+#include "CredentialsManager.h"
 #include "Diagnostics.h"
 #include "DisplayUI.h"
 #include "SerialProtocol.h"
+#include "SetupManager.h"
 #include "Version.h"
 #include "VoiceController.h"
 
 namespace {
 
 vkstudio::ConfigManager g_configManager;
+vkstudio::CredentialsManager g_credentialsManager;
+vkstudio::SetupManager g_setupManager;
 vkstudio::Diagnostics g_diagnostics;
 vkstudio::VoiceController g_voiceController;
 vkstudio::SerialProtocol g_serialProtocol;
 vkstudio::DisplayUI g_displayUi;
 
 uint32_t g_lastDiagPushMs = 0;
+
+vkstudio::DisplayViewModel buildCurrentViewModel() {
+  vkstudio::DisplayViewModel vm =
+      g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig());
+  vm.setupState = g_setupManager.getUiState();
+  vm.setupInfoLine = g_setupManager.getUiInfoLine();
+  vm.authReason = g_setupManager.getAuthReason();
+  return vm;
+}
 
 }  // namespace
 
@@ -68,15 +81,40 @@ void setup() {
 
   g_diagnostics.begin();
   g_configManager.begin();
+#ifdef VOICEKIT_GENERIC_FIRMWARE
+  g_credentialsManager.begin("", "", "", "");
+#else
+  g_credentialsManager.begin(WIFI_SSID, WIFI_PASSWORD, GEMINI_API_KEY, OPENAI_API_KEY);
+#endif
 
   g_displayUi.begin(
       []() { g_voiceController.onDisplayMainButton(); },
-      []() { g_voiceController.triggerStop(); });
+      []() { g_voiceController.triggerStop(); },
+      []() { g_setupManager.onTouchAction(); });
 
-  // Affichage immédiat dès le démarrage
-  g_displayUi.update(g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig()));
+  g_serialProtocol.begin(
+      &g_configManager, &g_voiceController, &g_diagnostics, &g_credentialsManager, &g_setupManager);
 
-  g_serialProtocol.begin(&g_configManager, &g_voiceController, &g_diagnostics);
+  vkstudio::SetupManagerEvents setupEvents;
+  setupEvents.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
+    g_serialProtocol.emitEvent(name, std::move(fillData));
+  };
+  setupEvents.onCredentialsChanged = []() {
+    g_voiceController.updateCredentials(g_credentialsManager.isWifiConfigured(),
+                                        g_credentialsManager.getWifiSsid(),
+                                        g_credentialsManager.getGeminiApiKey(),
+                                        g_credentialsManager.getOpenAiApiKey());
+  };
+  setupEvents.onSuspendVoiceSession = []() {
+    g_voiceController.suspendSessionForSetup();
+  };
+  setupEvents.onResumeVoiceSession = []() {
+    g_voiceController.resumeSessionAfterSetup();
+  };
+  g_setupManager.begin(&g_credentialsManager, std::move(setupEvents));
+
+  // Affichage immédiat dès le démarrage (écran d'accueil si non configuré, sinon interface vocale)
+  g_displayUi.update(buildCurrentViewModel());
 
   vkstudio::VoiceControllerEvents events;
   events.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
@@ -94,31 +132,34 @@ void setup() {
   };
 
   g_voiceController.begin(g_configManager.getActiveConfig(),
-                          WIFI_SSID,
-                          WIFI_PASSWORD,
-                          GEMINI_API_KEY,
-                          OPENAI_API_KEY,
+                          g_credentialsManager.getWifiSsid(),
+                          g_credentialsManager.getWifiPassword(),
+                          g_credentialsManager.getGeminiApiKey(),
+                          g_credentialsManager.getOpenAiApiKey(),
                           std::move(events));
 
   // Garantit la synchronisation RAM après éventuel fournisseur de remplacement au démarrage
   g_configManager.setActiveConfig(g_voiceController.getActiveConfig());
-  g_displayUi.update(g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig()));
+  g_displayUi.update(buildCurrentViewModel());
 }
 
 void loop() {
   M5.update();
 
-  // 1. Priorité absolue : moteur VoiceKit et interaction vocale
+  // 1. Gestion Wi-Fi non bloquante, scan, tests et autorisation physique USB
+  g_setupManager.update();
+
+  // 2. Priorité absolue : moteur VoiceKit et interaction vocale
   g_voiceController.update(g_diagnostics);
 
-  // 2. Protocole USB NDJSON non bloquant (sans dépendre d'une connexion USB active)
+  // 3. Protocole USB NDJSON non bloquant (toujours actif même sans Wi-Fi ni clés)
   g_serialProtocol.poll();
 
-  // 3. Interface tactile autonome 320x240
+  // 4. Interface tactile autonome 320x240 (accueil / autorisation ou voix)
   g_displayUi.pollTouch();
-  g_displayUi.update(g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig()));
+  g_displayUi.update(buildCurrentViewModel());
 
-  // 4. Diagnostics périodiques à fréquence limitée, suspendus pendant l'audio actif
+  // 5. Diagnostics périodiques à fréquence limitée, suspendus pendant l'audio actif
   uint32_t now = millis();
   if (!g_voiceController.isBusy() &&
       (now - g_lastDiagPushMs) >= vkstudio::kDiagnosticsPushIntervalMs) {

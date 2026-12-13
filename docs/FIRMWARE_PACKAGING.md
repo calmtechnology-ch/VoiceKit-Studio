@@ -41,3 +41,18 @@ npm run firmware:build -- --skip-build
 - **Firmware de distribution (`category: "distribution"`, `containsSecrets: false`)** :
   - Compilé sans aucun secret réel.
   - Ne peut pas fonctionner de manière autonome sur Wi-Fi/IA tant qu'un mécanisme de configuration post-flashage des identifiants n'est pas ajouté dans une future version.
+
+
+---
+
+## Packaging générique distribuable (v0.4.0)
+
+```bash
+npm run firmware:build:generic
+```
+
+- Compile `m5stack-cores3-generic` avec `-Iinclude-generic` prioritaire et `-DVOICEKIT_GENERIC_FIRMWARE=1`.
+- Vérifie l'absence totale de secrets personnels et de placeholders dans `firmware.bin`.
+- Génère le paquet dans `firmware-packages/generic/voicekit-studio-v0.4.0-generic/` + `latest.json` (`category: "generic"`, `containsSecrets: false`).
+- `firmware-packages/local/` reste strictement réservé aux builds personnels développeur et n'est jamais servi par `server.js`.
+- Le champ `signature` du manifeste distingue explicitement l'intégrité SHA-256 de la signature d'authenticité Ed25519 appliquée lors de la publication officielle.

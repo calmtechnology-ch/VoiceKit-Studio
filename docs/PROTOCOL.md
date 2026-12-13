@@ -67,3 +67,24 @@ Erreur :
 ## 5. Codes d'erreur normalisés
 
 `INVALID_JSON`, `LINE_TOO_LONG`, `UNSUPPORTED_VERSION`, `UNKNOWN_COMMAND`, `INVALID_CONFIG`, `INVALID_VOLUME`, `INVALID_PROVIDER`, `MISSING_API_KEY`, `WIFI_DISCONNECTED`, `BUSY`, `STORAGE_FAILED`, `NO_SAVED_CONFIG`, `EMPTY_TEXT`, `VOICE_ERROR`, `RECONNECT_TIMEOUT`.
+
+
+---
+
+## Extensions protocole v0.4.0 (Provisioning & Identifiants)
+
+Toutes ces commandes ne sont envoyées par l'application Web que si `get_capabilities` retourne les indicateurs correspondants (`supportsProvisioning`, `supportsWifiScan`, `supportsProviderTest`, `supportsCredentialReset`). **Aucun mot de passe ni aucune clé API n'est jamais renvoyé dans une réponse ou un événement.**
+
+| Commande | Paramètres (`data`) | Comportement |
+| :--- | :--- | :--- |
+| `get_setup_status` | — | Retourne `setupRequired`, `setupCompleted`, `setupState`, `usbConfigAuthorized`, `wifiConfigured`, `wifiSsid`, `wifiConnected`, `geminiKeyAvailable`, `openaiKeyAvailable`. |
+| `scan_wifi` | — | Lance un scan Wi-Fi 2,4 GHz asynchrone ; émet l'événement `wifi_scan_result` (`networks[]`). |
+| `test_wifi` | `{ ssid, password }` | Teste la connexion Wi-Fi et l'accès Internet sans enregistrer ; restaure le Wi-Fi précédent ; émet `wifi_test_result`. |
+| `configure_wifi` | `{ ssid, password, keepExistingPassword? }` | Exige autorisation physique USB ; teste puis enregistre en NVS `vkcreds` si valide (repli automatique si échec) ; émet `wifi_test_result`. |
+| `test_provider` | `{ provider, apiKey? }` | Vérifie par HTTPS (tâche FreeRTOS) la clé fournie ou enregistrée ; émet `provider_test_result` (`OK`, `AUTH_REJECTED`, `QUOTA_EXCEEDED`, `NETWORK_ERROR`). |
+| `configure_provider` | `{ provider, apiKey }` | Exige autorisation physique USB ; vérifie par HTTPS puis enregistre en NVS `vkcreds` sans affecter l'autre fournisseur ; émet `provider_test_result`. |
+| `clear_provider` | `{ provider }` | Exige autorisation physique USB ; supprime uniquement la clé du fournisseur indiqué. |
+| `clear_credentials` | `{ includeConfig?: bool }` | Exige autorisation physique USB ; supprime Wi-Fi et clés API (et réinitialise `vkstudio` si `includeConfig: true`). |
+| `restart_device` | — | Programme un redémarrage propre du CoreS3 (`350 ms`). |
+
+`hello` inclut désormais également `deviceId` (identifiant matériel eFuse), `buildVariant` (`generic` ou `personal`) et `setupRequired`.

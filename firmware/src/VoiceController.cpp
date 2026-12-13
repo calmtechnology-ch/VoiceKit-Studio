@@ -153,6 +153,7 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   }
 
   wifiConfigured_ = isRealSecret(wifiSsid, "VOTRE_");
+  wifiSsid_ = wifiConfigured_ ? wifiSsid : "";
   hasGeminiKey_ = isRealSecret(geminiApiKey, "VOTRE_");
   hasOpenAiKey_ = isRealSecret(openAiApiKey, "VOTRE_");
 
@@ -226,10 +227,10 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   vcfg.enableConversation = true;
   vcfg.queuePolicy = QueuePolicy::REJECT_IF_BUSY;
 
-  // Wi-Fi géré par VoiceKit avec enableFastConnect=false pour éviter toute écriture NVS automatique
-  vcfg.wifiMode = WiFiMode::MANAGED_WIFI;
-  vcfg.wifiSSID = wifiConfigured_ ? wifiSsid : "";
-  vcfg.wifiPassword = wifiConfigured_ ? wifiPassword : "";
+  // Wi-Fi géré par SetupManager (EXTERNAL_WIFI) pour permettre scan, test et changement à chaud
+  vcfg.wifiMode = WiFiMode::EXTERNAL_WIFI;
+  vcfg.wifiSSID = "";
+  vcfg.wifiPassword = "";
   vcfg.enableFastConnect = false;
 
   bootConversationPrompt_ = ProfileManager::buildEffectiveSystemPrompt(currentConfig_);
@@ -470,7 +471,7 @@ bool VoiceController::applyConfig(const StudioConfig& prevConfig,
 
   if (providerChanged && !hasKeyForProvider(normalizedNext.provider)) {
     outErrorCode = "MISSING_API_KEY";
-    outErrorMessage = "Aucune cle API configuree dans secrets.h pour " + normalizedNext.provider + ".";
+    outErrorMessage = "Aucune cle API configuree pour " + normalizedNext.provider + ".";
     return false;
   }
 
@@ -775,16 +776,79 @@ VoiceRuntimeSnapshot VoiceController::buildRuntimeSnapshot() const {
   return snap;
 }
 
+void VoiceController::updateCredentials(bool wifiConfigured,
+                                        const String& wifiSsid,
+                                        const String& geminiApiKey,
+                                        const String& openAiApiKey) {
+  wifiConfigured_ = wifiConfigured;
+  wifiSsid_ = wifiConfigured ? wifiSsid : "";
+  hasGeminiKey_ = isRealSecret(geminiApiKey, "VOTRE_");
+  hasOpenAiKey_ = isRealSecret(openAiApiKey, "VOTRE_");
+
+  if (initialized_) {
+    voice_.setProviderApiKey(VoiceProviderType::GEMINI, hasGeminiKey_ ? geminiApiKey : "");
+    voice_.setProviderApiKey(VoiceProviderType::OPENAI, hasOpenAiKey_ ? openAiApiKey : "");
+
+    // Si le fournisseur courant n'a plus de clé mais l'autre en a une, basculer proprement en RAM
+    if (!hasKeyForProvider(currentConfig_.provider)) {
+      if (hasGeminiKey_) {
+        currentConfig_.provider = "gemini";
+        currentConfig_.voice = ProfileManager::defaultVoiceForProvider("gemini");
+        notifyConfigSynced();
+        voice_.applyVoiceProfile(buildVoiceProfile(currentConfig_), isWifiConnected());
+      } else if (hasOpenAiKey_) {
+        currentConfig_.provider = "openai";
+        currentConfig_.voice = ProfileManager::defaultVoiceForProvider("openai");
+        notifyConfigSynced();
+        voice_.applyVoiceProfile(buildVoiceProfile(currentConfig_), isWifiConnected());
+      } else {
+        voice_.requestDisconnectSession();
+      }
+    } else if (isWifiConnected()) {
+      voice_.resumeAutoReconnect();
+    }
+  }
+
+  if (!wifiConfigured_) {
+    lastInfoLine_ = "Wi-Fi non configure";
+  } else if (!hasKeyForProvider(currentConfig_.provider)) {
+    lastInfoLine_ = "Cle API manquante";
+  } else {
+    lastInfoLine_ = "Connexion en cours...";
+  }
+
+  logDiagnosticState("updateCredentials");
+  emitStatusChanged();
+}
+
+void VoiceController::suspendSessionForSetup() {
+  if (!initialized_) return;
+  if (isBusy()) triggerStop();
+  voice_.requestDisconnectSession();
+}
+
+void VoiceController::resumeSessionAfterSetup() {
+  if (!initialized_) return;
+  if (wifiConfigured_ && hasKeyForProvider(currentConfig_.provider)) {
+    voice_.resumeAutoReconnect();
+  }
+}
+
 void VoiceController::writeCapabilitiesJson(JsonObject obj) const {
   obj["firmware"] = kFirmwareName;
   obj["version"] = kFirmwareVersion;
   obj["voiceKitVersion"] = kVoiceKitExpectedVersion;
   obj["board"] = kBoardName;
+  obj["buildVariant"] = kFirmwareBuildVariant;
   obj["maxSystemPromptLength"] = kMaxSystemPromptLength;
   obj["maxSerialLineLength"] = kMaxSerialLineLength;
   obj["supportsSpeakingRate"] = false;
   obj["supportsHardwareMicGain"] = false;
   obj["conversationPromptRequiresReboot"] = true;
+  obj["supportsProvisioning"] = true;
+  obj["supportsWifiScan"] = true;
+  obj["supportsProviderTest"] = true;
+  obj["supportsCredentialReset"] = true;
 
   JsonObject secrets = obj["secrets"].to<JsonObject>();
   secrets["wifiConfigured"] = wifiConfigured_;
@@ -822,6 +886,7 @@ void VoiceController::writeStatusJson(JsonObject obj, const StudioConfig& cfg) c
   obj["volume"] = cfg.volume;
   obj["muted"] = cfg.muted;
   obj["wifiConfigured"] = wifiConfigured_;
+  obj["wifiSsid"] = wifiConfigured_ ? wifiSsid_ : "";
   obj["wifiConnected"] = isWifiConnected();
   obj["rssiDbm"] = getWifiRssi();
   obj["geminiKeyAvailable"] = hasGeminiKey_;

@@ -31,6 +31,14 @@ class VoiceController {
 
   void update(Diagnostics& diagnostics);
 
+  // Mise à jour dynamique des identifiants sans redémarrage (v0.4.0)
+  void updateCredentials(bool wifiConfigured,
+                         const String& wifiSsid,
+                         const String& geminiApiKey,
+                         const String& openAiApiKey);
+  void suspendSessionForSetup();
+  void resumeSessionAfterSetup();
+
   // Application d'une configuration validée en RAM (sans écriture NVS)
   bool applyConfig(const StudioConfig& prevConfig,
                    const StudioConfig& nextConfig,
@@ -92,6 +100,7 @@ class VoiceController {
 
   bool initialized_ = false;
   bool wifiConfigured_ = false;
+  String wifiSsid_ = "";
   bool hasGeminiKey_ = false;
   bool hasOpenAiKey_ = false;
   bool lastWifiConnected_ = false;

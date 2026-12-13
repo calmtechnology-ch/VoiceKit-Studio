@@ -296,7 +296,25 @@ export function validateConfig(cfg, catalog = DEFAULT_VOICE_CATALOG) {
 
 export function configsEqual(a, b) {
   if (!a || !b) return false;
-  return JSON.stringify(stripSecretsAndUnknownFields(a)) === JSON.stringify(stripSecretsAndUnknownFields(b));
+  const na = stripSecretsAndUnknownFields(a);
+  const nb = stripSecretsAndUnknownFields(b);
+  const topKeys = [
+    'profileName', 'assistantName', 'role', 'provider', 'language', 'voice',
+    'style', 'tone', 'accent', 'responseLength', 'volume', 'muted', 'interaction', 'systemPrompt',
+  ];
+  for (const k of topKeys) {
+    const va = k === 'systemPrompt' ? String(na[k] || '').replace(/\r\n/g, '\n') : na[k];
+    const vb = k === 'systemPrompt' ? String(nb[k] || '').replace(/\r\n/g, '\n') : nb[k];
+    if (va !== vb) return false;
+  }
+  const micKeys = [
+    'speechThresholdFloorRms', 'minSpeechDurationMs', 'minCaptureDurationMs',
+    'minConsecutiveSpeechMs', 'maxRecordDurationMs', 'silenceValidationMs',
+  ];
+  for (const mk of micKeys) {
+    if (na.mic[mk] !== nb.mic[mk]) return false;
+  }
+  return true;
 }
 
 export const VOICE_CONFIG_FIELDS = Object.freeze([

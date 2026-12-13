@@ -9,6 +9,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PROFILES_DIR = path.join(__dirname, 'profiles');
 const OFFICIAL_FW_DIR = path.join(__dirname, 'firmware-packages', 'official');
+const GENERIC_FW_DIR = path.join(__dirname, 'firmware-packages', 'generic');
 const ESPTOOL_BUNDLE = path.join(__dirname, 'node_modules', 'esptool-js', 'bundle.js');
 
 const MIME_TYPES = {
@@ -75,6 +76,47 @@ function serveExactFile(res, absolutePath, contentType) {
   });
 }
 
+function findLocalGenericPackage() {
+  if (!fs.existsSync(GENERIC_FW_DIR)) return null;
+  let candidateDir = null;
+  const latestPath = path.join(GENERIC_FW_DIR, 'latest.json');
+  if (fs.existsSync(latestPath)) {
+    try {
+      const latest = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
+      if (latest && typeof latest.packageDir === 'string' && !latest.packageDir.includes('..')) {
+        candidateDir = latest.packageDir;
+      }
+    } catch {
+      // Fallback sur le scan des dossiers
+    }
+  }
+  if (!candidateDir) {
+    const entries = fs.readdirSync(GENERIC_FW_DIR, { withFileTypes: true });
+    const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort().reverse();
+    candidateDir = dirs[0] || null;
+  }
+  if (!candidateDir) return null;
+
+  const manifestPath = path.resolve(GENERIC_FW_DIR, candidateDir, 'manifest.json');
+  if (!manifestPath.startsWith(GENERIC_FW_DIR + path.sep) || !fs.existsSync(manifestPath)) {
+    return null;
+  }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (manifest.containsSecrets || manifest.category === 'personal') {
+      return null;
+    }
+    return {
+      source: 'local-generic',
+      packageDir: candidateDir,
+      baseUrl: `/firmware/generic/${encodeURIComponent(candidateDir)}`,
+      manifest,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function createServer() {
   return http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
@@ -104,6 +146,65 @@ function createServer() {
     // Ressource locale esptool-js (aucun CDN)
     if (urlPath === '/vendor/esptool-js/bundle.js') {
       serveExactFile(res, ESPTOOL_BUNDLE, 'application/javascript; charset=utf-8');
+      return;
+    }
+
+    // Catalogue des paquets génériques / officiels (jamais de binaires personnels)
+    if (urlPath === '/api/firmware/catalog') {
+      const genericPkg = findLocalGenericPackage();
+      if (genericPkg) {
+        sendJson(res, 200, { available: true, ...genericPkg });
+        return;
+      }
+      const manifestPath = path.join(OFFICIAL_FW_DIR, 'manifest.json');
+      if (fs.existsSync(manifestPath)) {
+        try {
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          if (!manifest.containsSecrets && manifest.category !== 'personal') {
+            sendJson(res, 200, {
+              available: true,
+              source: 'official',
+              baseUrl: '/firmware/official',
+              manifest,
+            });
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      sendJson(res, 200, { available: false, manifest: null });
+      return;
+    }
+
+    if (urlPath.startsWith('/firmware/generic/')) {
+      const rel = urlPath.slice('/firmware/generic/'.length);
+      const segments = rel.split('/').filter(Boolean);
+      if (segments.length < 2) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Fichier introuvable');
+        return;
+      }
+      const pkgDir = decodeURIComponent(segments[0]);
+      const pkgManifestPath = path.resolve(GENERIC_FW_DIR, pkgDir, 'manifest.json');
+      if (!pkgManifestPath.startsWith(GENERIC_FW_DIR + path.sep) || !fs.existsSync(pkgManifestPath)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Paquet introuvable');
+        return;
+      }
+      try {
+        const m = JSON.parse(fs.readFileSync(pkgManifestPath, 'utf8'));
+        if (m.containsSecrets || m.category === 'personal') {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Acces interdit');
+          return;
+        }
+      } catch {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Acces interdit');
+        return;
+      }
+      serveFile(res, GENERIC_FW_DIR, decodeURIComponent(rel));
       return;
     }
 

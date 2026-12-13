@@ -30,6 +30,7 @@ import {
   getTabHelpContent,
 } from './sentenceDefinitions.js';
 import { renderSentence } from './sentenceRenderer.js';
+import { formatWifiSignalQuality } from '../setup/setupState.js';
 
 const LOGO_WAVE_HEIGHTS = [10, 20, 30, 16, 24, 10];
 
@@ -62,6 +63,14 @@ export function createSimpleView({ actions }) {
   let lastRenderState = null;
   let lastRenderCaps = null;
   let instructionsExpanded = false;
+  let wifiPanelOpen = false;
+  let wifiFormSsid = '';
+  let wifiFormHidden = false;
+  let wifiFormPassword = '';
+  let wifiFormShowPass = false;
+  let keyEditProvider = null; // 'gemini' | 'openai' | null
+  let keyFormValue = '';
+  let keyFormShow = false;
 
   const helpBtn = document.getElementById('simple-help-btn');
   if (helpBtn) {
@@ -258,6 +267,10 @@ export function createSimpleView({ actions }) {
     const fwBtn = document.getElementById('btn-firmware');
     if (fwBtn) {
       fwBtn.disabled = false;
+    }
+    const fwDot = document.getElementById('btn-firmware-dot');
+    if (fwDot) {
+      fwDot.hidden = !state.firmwareUpdateAvailable;
     }
 
     // État USB réel (compact)
@@ -669,6 +682,8 @@ export function createSimpleView({ actions }) {
     }
 
     if (tab === 'connection') {
+      const supportsProvisioning = Boolean(state.capabilities?.supportsProvisioning);
+
       const row = el('div', 'vk-extra-row');
       const connBtn = el(
         'button',
@@ -680,34 +695,286 @@ export function createSimpleView({ actions }) {
       connBtn.addEventListener('click', () => actions.toggleConnect());
       row.append(connBtn);
 
-      const refreshBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Actualiser');
-      refreshBtn.type = 'button';
-      refreshBtn.disabled = !connected || Boolean(state.flashingActive);
-      refreshBtn.addEventListener('click', () => actions.refreshFromDevice());
-      row.append(refreshBtn);
+      if (connected && supportsProvisioning) {
+        const wizBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Assistant de configuration');
+        wizBtn.type = 'button';
+        wizBtn.addEventListener('click', () => actions.openSetupWizard());
+        row.append(wizBtn);
+      }
 
-      const fwBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Installer / mettre à jour le firmware');
+      const fwBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Firmware du CoreS3');
       fwBtn.type = 'button';
       fwBtn.addEventListener('click', () => actions.openFirmwareDialog());
       row.append(fwBtn);
-
       extras.append(row);
 
+      if (connected && supportsProvisioning) {
+        // --- A. WI-FI ---
+        const wifiCard = el('section', 'vk-conn-card');
+        const wifiHead = el('div', 'vk-conn-card-head');
+        wifiHead.append(el('h3', 'vk-conn-card-title', 'Wi-Fi'));
+
+        const wifiSsid = ds?.wifiSsid || state.setupStatus?.wifiSsid || '';
+        const wifiConnected = Boolean(ds?.wifiConnected);
+        const wifiStatusText = wifiConnected
+          ? `Connecté au réseau ${wifiSsid || 'Wi-Fi'} · ${formatWifiSignalQuality(ds?.rssiDbm)}`
+          : wifiSsid
+          ? `Réseau enregistré : ${wifiSsid} (hors ligne)`
+          : 'Aucun réseau Wi-Fi configuré';
+        wifiHead.append(el('span', `vk-conn-badge ${wifiConnected ? 'is-good' : 'is-warn'}`, wifiConnected ? 'Connecté' : 'Hors ligne'));
+        wifiCard.append(wifiHead);
+        wifiCard.append(el('p', 'vk-conn-text', wifiStatusText));
+
+        const wifiActions = el('div', 'vk-extra-row');
+        const changeWifiBtn = el(
+          'button',
+          'vk-btn-ghost vk-btn-sm',
+          wifiPanelOpen ? 'Fermer' : wifiSsid ? 'Changer de réseau' : 'Configurer le Wi-Fi'
+        );
+        changeWifiBtn.type = 'button';
+        changeWifiBtn.addEventListener('click', () => {
+          wifiPanelOpen = !wifiPanelOpen;
+          if (!wifiPanelOpen) {
+            wifiFormPassword = '';
+            wifiFormShowPass = false;
+          } else {
+            wifiFormSsid = wifiSsid;
+            actions.scanWifi();
+          }
+          render(state);
+        });
+        wifiActions.append(changeWifiBtn);
+        wifiCard.append(wifiActions);
+
+        if (wifiPanelOpen) {
+          const panel = el('div', 'vk-conn-subpanel');
+          const nets = state.wifiScanResults || [];
+          if (!wifiFormHidden) {
+            const sel = el('select', 'vk-adv-input');
+            const ph = document.createElement('option');
+            ph.value = '';
+            ph.textContent = state.wifiScanning ? 'Recherche des réseaux 2,4 GHz…' : 'Choisir un réseau Wi-Fi';
+            sel.append(ph);
+            nets.forEach((n) => {
+              const opt = document.createElement('option');
+              opt.value = n.ssid;
+              opt.textContent = `${n.ssid} (${formatWifiSignalQuality(n.rssi)} · ${n.open ? 'Ouvert' : 'Protégé'})`;
+              opt.selected = n.ssid === wifiFormSsid;
+              sel.append(opt);
+            });
+            sel.addEventListener('change', () => {
+              wifiFormSsid = sel.value;
+            });
+            panel.append(sel);
+          } else {
+            const ssidIn = el('input', 'vk-adv-input');
+            ssidIn.type = 'text';
+            ssidIn.maxLength = 32;
+            ssidIn.placeholder = 'Nom du réseau masqué (2,4 GHz)';
+            ssidIn.value = wifiFormSsid;
+            ssidIn.addEventListener('input', () => {
+              wifiFormSsid = ssidIn.value;
+            });
+            panel.append(ssidIn);
+          }
+
+          const passRow = el('div', 'vk-conn-secret-row');
+          const passIn = el('input', 'vk-adv-input');
+          passIn.type = wifiFormShowPass ? 'text' : 'password';
+          passIn.autocomplete = 'off';
+          passIn.placeholder = 'Mot de passe Wi-Fi';
+          passIn.value = wifiFormPassword;
+          passIn.addEventListener('input', () => {
+            wifiFormPassword = passIn.value;
+          });
+          const togglePassBtn = el('button', 'vk-btn-ghost vk-btn-sm', wifiFormShowPass ? 'Masquer' : 'Afficher');
+          togglePassBtn.type = 'button';
+          togglePassBtn.addEventListener('click', () => {
+            wifiFormShowPass = !wifiFormShowPass;
+            render(state);
+          });
+          passRow.append(passIn, togglePassBtn);
+          panel.append(passRow);
+
+          const subActions = el('div', 'vk-extra-row');
+          const saveWifiBtn = el('button', 'vk-btn-primary vk-btn-sm', state.wifiTesting ? 'Connexion…' : 'Tester et enregistrer');
+          saveWifiBtn.type = 'button';
+          saveWifiBtn.disabled = Boolean(state.wifiTesting);
+          saveWifiBtn.addEventListener('click', async () => {
+            const ok = await actions.configureWifi({ ssid: wifiFormSsid, password: wifiFormPassword });
+            if (ok) {
+              wifiFormPassword = '';
+              wifiFormShowPass = false;
+              wifiPanelOpen = false;
+              render(state);
+            }
+          });
+          const rescanBtn = el('button', 'vk-btn-ghost vk-btn-sm', state.wifiScanning ? 'Recherche…' : 'Actualiser');
+          rescanBtn.type = 'button';
+          rescanBtn.disabled = Boolean(state.wifiScanning);
+          rescanBtn.addEventListener('click', () => actions.scanWifi());
+          const hiddenToggle = el('button', 'vk-link-btn', wifiFormHidden ? 'Voir la liste' : 'Réseau masqué');
+          hiddenToggle.type = 'button';
+          hiddenToggle.addEventListener('click', () => {
+            wifiFormHidden = !wifiFormHidden;
+            render(state);
+          });
+          subActions.append(saveWifiBtn, rescanBtn, hiddenToggle);
+          panel.append(subActions);
+          panel.append(el('p', 'vk-subtle-note', 'Réseau Wi-Fi 2,4 GHz requis. Ton réseau précédent reste conservé si le test échoue.'));
+          wifiCard.append(panel);
+        }
+        extras.append(wifiCard);
+
+        // --- B. SERVICES IA ---
+        const aiCard = el('section', 'vk-conn-card');
+        aiCard.append(el('h3', 'vk-conn-card-title', 'Services IA'));
+
+        const providersList = [
+          { id: 'gemini', name: 'Gemini', available: Boolean(ds?.geminiKeyAvailable || state.setupStatus?.geminiKeyAvailable) },
+          { id: 'openai', name: 'OpenAI', available: Boolean(ds?.openaiKeyAvailable || state.setupStatus?.openaiKeyAvailable) },
+        ];
+
+        providersList.forEach((prov) => {
+          const pRow = el('div', 'vk-conn-provider-row');
+          const pInfo = el('div', 'vk-conn-provider-info');
+          pInfo.append(el('strong', '', prov.name));
+          const testStatus = state.providerTestStatus?.[prov.id] || '';
+          const statusLabel = testStatus
+            ? testStatus
+            : prov.available
+            ? '✓ Clé configurée'
+            : '○ Non configuré';
+          pInfo.append(el('span', `vk-conn-provider-status ${prov.available ? 'is-good' : ''}`, statusLabel));
+
+          const pActions = el('div', 'vk-conn-provider-actions');
+          if (prov.available) {
+            const testBtn = el('button', 'vk-btn-ghost vk-btn-sm', state.providerTesting === prov.id ? 'Test…' : 'Tester');
+            testBtn.type = 'button';
+            testBtn.disabled = Boolean(state.providerTesting);
+            testBtn.addEventListener('click', () => actions.testProviderKey(prov.id));
+
+            const replBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Remplacer');
+            replBtn.type = 'button';
+            replBtn.addEventListener('click', () => {
+              keyEditProvider = keyEditProvider === prov.id ? null : prov.id;
+              keyFormValue = '';
+              keyFormShow = false;
+              render(state);
+            });
+
+            const delBtn = el('button', 'vk-btn-danger vk-btn-sm', 'Supprimer');
+            delBtn.type = 'button';
+            delBtn.addEventListener('click', () => {
+              fieldEditor.openConfirm(
+                {
+                  title: `Supprimer la clé ${prov.name}`,
+                  message: `Supprimer la clé API ${prov.name} enregistrée sur ton CoreS3 ? L’autre fournisseur éventuel sera conservé.`,
+                  confirmLabel: 'Supprimer',
+                  cancelLabel: 'Annuler',
+                  onConfirm: () => actions.clearProviderKey(prov.id),
+                },
+                delBtn
+              );
+            });
+            pActions.append(testBtn, replBtn, delBtn);
+          } else {
+            const addBtn = el('button', 'vk-btn-primary vk-btn-sm', 'Ajouter une clé');
+            addBtn.type = 'button';
+            addBtn.addEventListener('click', () => {
+              keyEditProvider = keyEditProvider === prov.id ? null : prov.id;
+              keyFormValue = '';
+              keyFormShow = false;
+              render(state);
+            });
+            pActions.append(addBtn);
+          }
+
+          pRow.append(pInfo, pActions);
+          aiCard.append(pRow);
+
+          if (keyEditProvider === prov.id) {
+            const editPanel = el('div', 'vk-conn-subpanel');
+            const keyRow = el('div', 'vk-conn-secret-row');
+            const keyIn = el('input', 'vk-adv-input');
+            keyIn.type = keyFormShow ? 'text' : 'password';
+            keyIn.autocomplete = 'off';
+            keyIn.placeholder = prov.id === 'openai' ? 'Clé API OpenAI (sk-...)' : 'Clé API Gemini (AIza...)';
+            keyIn.value = keyFormValue;
+            keyIn.addEventListener('input', () => {
+              keyFormValue = keyIn.value;
+            });
+            const togBtn = el('button', 'vk-btn-ghost vk-btn-sm', keyFormShow ? 'Masquer' : 'Afficher');
+            togBtn.type = 'button';
+            togBtn.addEventListener('click', () => {
+              keyFormShow = !keyFormShow;
+              render(state);
+            });
+            keyRow.append(keyIn, togBtn);
+            editPanel.append(keyRow);
+
+            const saveRow = el('div', 'vk-extra-row');
+            const saveKeyBtn = el(
+              'button',
+              'vk-btn-primary vk-btn-sm',
+              state.providerTesting === prov.id ? 'Vérification…' : 'Tester et enregistrer'
+            );
+            saveKeyBtn.type = 'button';
+            saveKeyBtn.disabled = Boolean(state.providerTesting);
+            saveKeyBtn.addEventListener('click', async () => {
+              const ok = await actions.configureProviderKey({ provider: prov.id, apiKey: keyFormValue });
+              if (ok) {
+                keyFormValue = '';
+                keyFormShow = false;
+                keyEditProvider = null;
+                render(state);
+              }
+            });
+            const cancelKeyBtn = el('button', 'vk-btn-ghost vk-btn-sm', 'Annuler');
+            cancelKeyBtn.type = 'button';
+            cancelKeyBtn.addEventListener('click', () => {
+              keyFormValue = '';
+              keyFormShow = false;
+              keyEditProvider = null;
+              render(state);
+            });
+            saveRow.append(saveKeyBtn, cancelKeyBtn);
+            editPanel.append(saveRow);
+            aiCard.append(editPanel);
+          }
+        });
+
+        aiCard.append(
+          el(
+            'p',
+            'vk-subtle-note',
+            'Les clés enregistrées ne sont jamais réaffichées ni stockées dans ton navigateur : elles sont vérifiées et conservées directement sur ton CoreS3.'
+          )
+        );
+        extras.append(aiCard);
+      } else if (connected && !supportsProvisioning) {
+        extras.append(
+          el(
+            'p',
+            'vk-subtle-note',
+            'Ce CoreS3 utilise un firmware antérieur à la v0.4.0. Mets-le à jour via « Firmware du CoreS3 » pour configurer le Wi-Fi et les clés API directement depuis cette page.'
+          )
+        );
+      }
+
+      // --- C. INFORMATIONS TECHNIQUES ---
       const techDetails = el('details', 'vk-details');
       techDetails.id = 'simple-connection-tech';
       techDetails.append(el('summary', '', 'Informations techniques'));
       const grid = el('div', 'vk-kv-grid');
-      const geminiInfo = caps.providers?.find((p) => p.value === 'gemini');
-      const openaiInfo = caps.providers?.find((p) => p.value === 'openai');
       const techItems = [
-        ['Carte', connected && state.deviceInfo?.board ? state.deviceInfo.board : '—'],
-        ['Signal Wi-Fi (RSSI)', connected && ds?.wifiConnected ? `${ds.rssiDbm} dBm` : '—'],
-        ['Version firmware', connected && state.deviceInfo?.version ? `v${state.deviceInfo.version}` : '—'],
+        ['Modèle de carte', connected && state.deviceInfo?.board ? state.deviceInfo.board : '—'],
+        ['Version du firmware', connected && state.deviceInfo?.version ? `v${state.deviceInfo.version}` : '—'],
         ['Version VoiceKit', connected && state.deviceInfo?.voiceKitVersion ? `v${state.deviceInfo.voiceKitVersion}` : '—'],
-        ['Protocole', connected ? state.deviceInfo?.protocolVersion || 'NDJSON v1' : '—'],
-        ['Session IA', connected && ds?.sessionState ? ds.sessionState : '—'],
-        ['Modèle Gemini', geminiInfo?.model || '—'],
-        ['Modèle OpenAI', openaiInfo?.model || '—'],
+        ['Version du protocole', connected ? `v${state.deviceInfo?.protocolVersion || 1}` : '—'],
+        ['RSSI', connected && ds?.wifiConnected ? `${ds.rssiDbm} dBm` : '—'],
+        ['État USB', connected ? 'Connecté' : 'Déconnecté'],
+        ['État de la session IA', connected && ds?.sessionState ? ds.sessionState : '—'],
       ];
       techItems.forEach(([k, v]) => {
         const box = el('div', 'vk-kv-item');
@@ -715,13 +982,6 @@ export function createSimpleView({ actions }) {
         grid.append(box);
       });
       techDetails.append(grid);
-      techDetails.append(
-        el(
-          'p',
-          'vk-subtle-note',
-          'Sécurité : les clés API et le mot de passe Wi-Fi restent protégés dans firmware/include/secrets.h sur le CoreS3 et ne sont jamais transmis au navigateur.'
-        )
-      );
       extras.append(techDetails);
       return;
     }
@@ -878,6 +1138,94 @@ export function createSimpleView({ actions }) {
       ioRow.append(impBtn, expBtn, restBtn, resetDefBtn);
       ioDetails.append(ioRow);
       extras.append(ioDetails);
+
+      // 7. Réinitialiser mon CoreS3 (3 opérations distinctes, v0.4.0)
+      const resetDetails = el('details', 'vk-details');
+      resetDetails.id = 'simple-reset-cores3';
+      resetDetails.append(el('summary', '', 'Réinitialiser mon CoreS3'));
+      resetDetails.append(
+        el(
+          'p',
+          'vk-subtle-note',
+          'Ces actions permettent de repartir d’une configuration propre ou de préparer ton CoreS3 avant de le transmettre à une autre personne. Les opérations sensibles demandent une confirmation physique sur l’écran du CoreS3.'
+        )
+      );
+
+      const canCredReset = connected && Boolean(state.capabilities?.supportsCredentialReset);
+      const resetList = el('div', 'vk-reset-list');
+
+      // 1. Restaurer les réglages de l'assistant
+      const r1 = el('div', 'vk-reset-item');
+      r1.append(
+        el('strong', '', '1. Restaurer les réglages de l’assistant'),
+        el('p', 'vk-subtle-note', 'Réinitialise la personnalité, la voix, le volume et le micro aux valeurs d’origine. Ton Wi-Fi et tes clés API sont conservés.')
+      );
+      const r1Btn = el('button', 'vk-btn-ghost vk-btn-sm', 'Restaurer les réglages de l’assistant');
+      r1Btn.type = 'button';
+      r1Btn.disabled = !connected;
+      r1Btn.addEventListener('click', () => {
+        fieldEditor.openConfirm(
+          {
+            title: 'Restaurer les réglages de l’assistant',
+            message: 'Les réglages de l’assistant (personnalité, voix, volume, micro) seront remis aux valeurs d’origine sur ton CoreS3. Ton Wi-Fi et tes clés API resteront enregistrés.',
+            confirmLabel: 'Restaurer',
+            cancelLabel: 'Annuler',
+            onConfirm: () => actions.resetAssistantOnDevice(),
+          },
+          r1Btn
+        );
+      });
+      r1.append(r1Btn);
+
+      // 2. Supprimer les identifiants Wi-Fi et clés API
+      const r2 = el('div', 'vk-reset-item');
+      r2.append(
+        el('strong', '', '2. Supprimer les identifiants Wi-Fi et les clés API'),
+        el('p', 'vk-subtle-note', 'Efface le réseau Wi-Fi et les clés Gemini / OpenAI enregistrés sur ton CoreS3. L’écran d’accueil initial réapparaîtra.')
+      );
+      const r2Btn = el('button', 'vk-btn-danger vk-btn-sm', 'Supprimer les identifiants');
+      r2Btn.type = 'button';
+      r2Btn.disabled = !canCredReset;
+      r2Btn.addEventListener('click', () => {
+        fieldEditor.openConfirm(
+          {
+            title: 'Supprimer les identifiants Wi-Fi et clés API',
+            message: 'Le réseau Wi-Fi et toutes les clés API seront supprimés du CoreS3. Une confirmation physique sur l’écran du CoreS3 peut être demandée.',
+            confirmLabel: 'Supprimer les identifiants',
+            cancelLabel: 'Annuler',
+            onConfirm: () => actions.clearCredentialsOnDevice({ includeConfig: false }),
+          },
+          r2Btn
+        );
+      });
+      r2.append(r2Btn);
+
+      // 3. Réinitialiser toutes les données de VoiceKit Studio
+      const r3 = el('div', 'vk-reset-item');
+      r3.append(
+        el('strong', '', '3. Réinitialiser toutes les données de VoiceKit Studio'),
+        el('p', 'vk-subtle-note', 'Supprime les identifiants Wi-Fi, les clés API et réinitialise tous les réglages enregistrés sur ton CoreS3 (effacement logique des espaces de configuration NVS).')
+      );
+      const r3Btn = el('button', 'vk-btn-danger vk-btn-sm', 'Tout réinitialiser');
+      r3Btn.type = 'button';
+      r3Btn.disabled = !canCredReset;
+      r3Btn.addEventListener('click', () => {
+        fieldEditor.openConfirm(
+          {
+            title: 'Réinitialiser toutes les données',
+            message: 'Cette opération supprime le Wi-Fi, les clés API et réinitialise les réglages de l’assistant sur le CoreS3. Confirme sur l’écran du CoreS3 si demandé.',
+            confirmLabel: 'Tout réinitialiser',
+            cancelLabel: 'Annuler',
+            onConfirm: () => actions.clearCredentialsOnDevice({ includeConfig: true }),
+          },
+          r3Btn
+        );
+      });
+      r3.append(r3Btn);
+
+      resetList.append(r1, r2, r3);
+      resetDetails.append(resetList);
+      extras.append(resetDetails);
     }
   }
 

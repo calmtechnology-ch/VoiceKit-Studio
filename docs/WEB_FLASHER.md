@@ -51,3 +51,14 @@ Si le chargeur de démarrage ne répond pas automatiquement, appliquer la procé
 2. Maintenir enfoncé le bouton **Reset (RST)** (sur le côté, près du lecteur microSD) pendant environ **2 secondes**.
 3. Dès que la **LED verte interne s'allume**, relâcher immédiatement le bouton.
 4. La LED verte s'éteint et l'écran reste noir : le CoreS3 est en mode téléchargement.
+
+
+---
+
+## Évolutions v0.4.0 — Fenêtre Firmware simplifiée & Catalogue
+
+- La vue principale de **⚡ Firmware** affiche uniquement l'un des 5 états réels : **À jour**, **Mise à jour disponible**, **Première installation**, **Version inconnue** ou **Firmware indisponible**.
+- Le paquet générique validé (`firmware-packages/generic/`) est détecté automatiquement sans sélection manuelle de fichiers.
+- Une vérification facultative des GitHub Releases officielles (`calmtechnology-ch/VoiceKit-Studio`, sans jeton personnel) complète le catalogue local sans jamais fabriquer de release fictive.
+- Le passage depuis `v0.1.0.2` prévient explicitement que les réglages compatibles sont conservés et que les identifiants devront être saisis dans l'assistant après redémarrage.
+- La sélection manuelle de dossier/fichiers, les adresses Flash, les empreintes SHA-256 et le journal technique restent disponibles dans **Options avancées**.

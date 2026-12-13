@@ -106,6 +106,9 @@ export function createConfigSyncController({
     if (!state || state.connectionState !== 'connected') {
       return { scheduled: false, reason: 'DISCONNECTED' };
     }
+    if (state.conflictSuspended) {
+      return { scheduled: false, reason: 'CONFLICT_SUSPENDED' };
+    }
 
     const check = validateConfig(state.draftConfig, state.voiceCatalog);
     if (!check.valid) {
@@ -227,6 +230,9 @@ export function createConfigSyncController({
     if (!state || state.connectionState !== 'connected') {
       setSyncState('idle', { stage: 'disconnected', error: '', canRetry: false });
       return { ok: false, reason: 'DISCONNECTED' };
+    }
+    if (state.conflictSuspended) {
+      return { ok: false, reason: 'CONFLICT_SUSPENDED' };
     }
 
     if (inFlight) {

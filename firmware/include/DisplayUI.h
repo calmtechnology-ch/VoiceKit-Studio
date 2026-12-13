@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <functional>
 #include <stdint.h>
+#include "SetupManager.h"
 
 namespace vkstudio {
 
@@ -44,11 +45,16 @@ struct DisplayViewModel {
   String infoLine = "";
   bool canRecoverError = false;
   DisplayState state = DisplayState::BOOTING;
+  SetupUiState setupState = SetupUiState::NONE;
+  String setupInfoLine = "";
+  String authReason = "";
 };
 
 class DisplayUI {
  public:
-  void begin(std::function<void()> onMainButton, std::function<void()> onStopButton);
+  void begin(std::function<void()> onMainButton,
+             std::function<void()> onStopButton,
+             std::function<void()> onSetupButton = nullptr);
   void update(const DisplayViewModel& vm);
   void pollTouch();
 
@@ -58,6 +64,7 @@ class DisplayUI {
 
  private:
   void renderFull(const DisplayViewModel& vm);
+  void renderSetupScreen(const DisplayViewModel& vm);
   void drawHeader(const DisplayViewModel& vm);
   void drawStatusArea(const DisplayViewModel& vm);
   void drawMainButton(const DisplayViewModel& vm);
@@ -65,6 +72,7 @@ class DisplayUI {
 
   std::function<void()> onMainButton_;
   std::function<void()> onStopButton_;
+  std::function<void()> onSetupButton_;
 
   DisplayViewModel lastVm_;
   bool renderedOnce_ = false;

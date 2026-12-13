@@ -1,5 +1,31 @@
 # Changelog — VoiceKit-Studio
 
+## [0.4.0] - 2026-12-13
+
+### Ajouté et amélioré (Easy Installation & Configuration)
+- **Firmware générique sans secrets (`firmware/`, `m5stack-cores3-generic`)** :
+  - Nouvel environnement PlatformIO `m5stack-cores3-generic` (`-DVOICEKIT_GENERIC_FIRMWARE=1`, `-Iinclude-generic`) excluant totalement `secrets.h` et `secrets.example.h`.
+  - Nouveau gestionnaire persistant d'identifiants `CredentialsManager` (namespace NVS `vkcreds` séparé de `vkstudio`, champs vides non destructifs, modification individuelle Gemini/OpenAI, suppression explicite).
+  - Nouveau `SetupManager` : gestion Wi-Fi externe non bloquante (`WiFi.persistent(false)`), scan Wi-Fi 2,4 GHz asynchrone, test Wi-Fi avec repli automatique vers l'ancien réseau, test HTTPS réel des clés Gemini et OpenAI sur tâche FreeRTOS dédiée, et autorisation physique tactile sur le CoreS3 pour les opérations sensibles USB.
+  - Écran d'accueil initial 320×240 (`Bienvenue !`, `[ Configuration USB ]`, `[ AUTORISER ]`) sur le CoreS3 avec retour automatique à l'interface vocale autonome après configuration.
+  - Extension du protocole NDJSON v1 : `get_setup_status`, `scan_wifi`, `test_wifi`, `configure_wifi`, `test_provider`, `configure_provider`, `clear_provider`, `clear_credentials`, `restart_device` + `deviceId` dans `hello` + capacités dans `get_capabilities`.
+- **Synchronisation centrée CoreS3 et comparaison visuelle (`public/js/sync/*`)** :
+  - Chargement automatique silencieux des réglages du CoreS3 à la connexion lorsqu'aucune modification volontaire n'a été faite sur le PC.
+  - Comparaison métier normalisée indépendante de l'ordre des propriétés JSON, purge automatique des modifications annulées, détection de changement de CoreS3 (`deviceId`) et fusion contrôlée 3-voies.
+  - Nouvelle fenêtre responsive « Quelle configuration veux-tu utiliser ? » affichant uniquement les différences en français (zéro secret, zéro nom JSON, aperçu dépliable pour les instructions longues) avec **Garder les réglages du CoreS3**, **Utiliser les réglages du PC** et **Annuler** (mise en pause de l'auto-sync).
+- **Fenêtre Firmware simplifiée et paquet générique (`public/js/firmware/*`, `tools/build-generic-firmware.mjs`, `server.js`)** :
+  - Nouvelle commande `npm run firmware:build:generic` avec vérification binaire anti-fuite de secrets et génération dans `firmware-packages/generic/`.
+  - Détection automatique du paquet générique local (`/api/firmware/catalog`) et vérification GitHub Releases (`calmtechnology-ch/VoiceKit-Studio`) sans jeton personnel.
+  - Vue principale épurée autour de 5 états réels (À jour, Mise à jour disponible, Première installation, Version inconnue, Indisponible) et outils développeur déplacés dans **Options avancées**.
+- **Assistant de première configuration, onglet Connexion et Réinitialisation (`public/js/setup/*`, `public/js/simple/simpleView.js`)** :
+  - Assistant guidé en 5 étapes (Bienvenue, Wi-Fi, Service IA, Personnalité, Première conversation) avec reprise après interruption.
+  - Onglet **Connexion** repensé autour de Wi-Fi (scan réel CoreS3), Services IA (Gemini / OpenAI) et Informations techniques repliables.
+  - Section **Réinitialiser mon CoreS3** dans **Avancé** (3 opérations distinctes avec confirmation).
+  - Filtrage défensif des secrets dans les journaux (`sanitizeLogText`).
+- **Tests et documentation** :
+  - **43 / 43 tests automatisés PASS** (`npm test`).
+  - Nouvelle documentation : `FIRST_SETUP.md`, `CREDENTIALS_SECURITY.md`, `GENERIC_FIRMWARE.md`, `CONFIG_SYNCHRONIZATION.md`, `QUICK_TEST_V040.md`, `V040_MIGRATION_ANALYSIS.md`, `V040_IMPLEMENTATION_REPORT.md`.
+
 ## [0.3.0] - 2026-12-13
 
 ### Ajouté et amélioré (Unified Studio & Web Flasher)

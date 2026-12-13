@@ -133,3 +133,11 @@
 - **Résultat attendu** : Aucune fragmentation critique, aucune tâche orpheline (`taskCount` stable), aucun blocage en reconnexion.
 - **Informations à relever** : `taskCount`, `largestFreeBlockBytes`, `reconnectCount`, `errorCount`.
 - **Statut** : `NON TESTÉ`
+
+
+---
+
+## Suite v0.4.0 (`tests/v040-easy-install-config.test.mjs`)
+
+- **Tests automatisés** : 11 nouveaux tests couvrant la matrice de synchronisation (8 cas), la comparaison indépendante de l'ordre des clés, l'annulation de modification, la fusion 3-voies, le changement de CoreS3, la suspension après Annuler, le filtrage des secrets, le firmware générique sans secrets, le serveur `/api/firmware/catalog`, les 5 cas de la fenêtre Firmware et l'assistant 5 étapes (**43 / 43 PASS**).
+- **Tests matériels QUICK** : voir [docs/QUICK_TEST_V040.md](QUICK_TEST_V040.md) (`QUICK-01` à `QUICK-17`).

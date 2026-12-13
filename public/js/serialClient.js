@@ -510,6 +510,21 @@ export function createSerialClient({
     getDiagnostics: () => sendCommand('get_diagnostics'),
     resetDefaults: (persist = false) =>
       sendCommand('reset_defaults', { persist }, { timeoutMs: applyReconnectTimeoutMs }),
+    // Commandes de configuration & identifiants v0.4.0 (jamais envoyées à un ancien firmware sans vérification)
+    getSetupStatus: () => sendCommand('get_setup_status'),
+    scanWifi: () => sendCommand('scan_wifi', undefined, { timeoutMs: 5000 }),
+    testWifi: ({ ssid, password = '', keepExistingPassword = false }) =>
+      sendCommand('test_wifi', { ssid, password, keepExistingPassword }, { timeoutMs: 5000 }),
+    configureWifi: ({ ssid, password = '', keepExistingPassword = false }) =>
+      sendCommand('configure_wifi', { ssid, password, keepExistingPassword }, { timeoutMs: 5000 }),
+    testProvider: ({ provider, apiKey = '' }) =>
+      sendCommand('test_provider', { provider, apiKey }, { timeoutMs: 5000 }),
+    configureProvider: ({ provider, apiKey, skipTest = false }) =>
+      sendCommand('configure_provider', { provider, apiKey, skipTest }, { timeoutMs: 6000 }),
+    clearProvider: (provider) => sendCommand('clear_provider', { provider }),
+    clearCredentials: ({ includeConfig = false } = {}) =>
+      sendCommand('clear_credentials', { includeConfig }, { timeoutMs: 6000 }),
+    restartDevice: () => sendCommand('restart_device', undefined, { timeoutMs: 3000 }),
     // Exposé pour tests unitaires
     _feedTextChunk: feedTextChunk,
     _waitReadLoop: () => readLoopPromise,

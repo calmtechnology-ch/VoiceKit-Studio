@@ -280,7 +280,7 @@ test('v0.2.0 — Sécurité, absence de simulation et partage strict Simple/Expe
   assert.match(indexHtml, /id="simple-btn-restore"/);
   assert.match(indexHtml, /id="simple-btn-retry"/);
   assert.match(indexHtml, /id="simple-voice-btn"/);
-  assert.match(indexHtml, /v0\.3\.0/);
+  assert.match(indexHtml, /v0\.4\.0/);
   assert.equal(
     indexHtml.includes('id="simple-profile-select"'),
     false,

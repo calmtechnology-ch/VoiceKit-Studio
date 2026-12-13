@@ -1,19 +1,51 @@
-# VoiceKit-Studio v0.3.0 — Unified Studio & Web Flasher
+# VoiceKit-Studio v0.4.0 — Easy Installation & Configuration
 
-Application Web locale permettant **d'installer le firmware, configurer, personnaliser, tester et sauvegarder** un assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) directement sur un **M5Stack CoreS3 (ESP32-S3)** connecté en USB via **Web Serial API** — depuis une interface unique à phrases interactives, sans modifier le code C++, sans recompiler et sans reflasher à chaque réglage.
+Application Web locale permettant de transformer un **M5Stack CoreS3 (ESP32-S3)** neuf en assistant vocal [VoiceKit](https://github.com/calmtechnology-ch/VoiceKit) personnalisé et autonome — **sans connaissances en programmation, sans compilation, sans PlatformIO et sans manipulation de fichiers techniques**.
 
-Toutes les opérations vocales (synthèse vocale, capture microphone, rejet du silence, conversation IA, diagnostics matériels) et de flashage (`esptool-js`) sont exécutées **réellement sur le CoreS3**. Aucun mode démonstration ni simulation.
+Toutes les opérations vocales, réseau (scan Wi-Fi, validation des clés API) et de flashage (`esptool-js`) sont exécutées **réellement sur le CoreS3**. Aucun mode démonstration ni simulation.
 
 ---
 
-## Architecture
+## Démarrage rapide (Utilisateur)
 
-- **Firmware CoreS3 (`firmware/`)** : C++17 / Arduino / PlatformIO (`v0.1.0.2`), basé sur `VoiceKit v0.6.7.2` (`VoxCoreVoice` + `VoiceInteractionController` + `VoiceCaptureValidator`), `M5Unified` / `M5GFX` (affichage tactile autonome 320×240 à rotation native `0`), `ArduinoJson v7` et `Preferences` (NVS).
-- **Serveur local (`server.js`)** : Node.js natif (aucun CDN), écoute sur `http://127.0.0.1:3000`, sert l'interface Web, `/api/profiles` et le bundle local `esptool-js`.
-- **Interface Web unifiée (`public/`)** : HTML5 / CSS / JavaScript vanilla ES Modules avec configuration par phrases interactives (`Conversation`, `Personnalité`, `Écoute`, `Audio`, `Actions`, `Connexion`, `Avancé`), application automatique en RAM (`configSyncController.js`), panneau **CoreS3 en direct** et **flasheur Web intégré** (`⚡ Firmware`, chargement différé).
-- **Profils préconfigurés (`profiles/`)** : 6 profils JSON prêts à l'emploi + gestion complète des profils personnalisés sur ce PC, strictement sans secrets.
+1. Installer **Node.js LTS (18+)** depuis [nodejs.org](https://nodejs.org/).
+2. Lancer `start.bat` (ou `npm start`), puis ouvrir `http://127.0.0.1:3000` dans **Google Chrome** ou **Microsoft Edge**.
+3. Brancher ton **M5Stack CoreS3** en USB, cliquer sur **⚡ Firmware → Installer VoiceKit**.
+4. À la reconnexion, suivre l'**assistant de première configuration en 5 étapes** (Wi-Fi, clé API Gemini ou OpenAI, personnalité, voix, première conversation).
+5. Débrancher ton CoreS3 : il fonctionne désormais en autonomie sans ordinateur !
 
-Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/INTERACTIVE_CONFIGURATION.md](docs/INTERACTIVE_CONFIGURATION.md), [docs/WEB_FLASHER.md](docs/WEB_FLASHER.md), [docs/FIRMWARE_PACKAGING.md](docs/FIRMWARE_PACKAGING.md), [docs/QUICK_TEST_V030.md](docs/QUICK_TEST_V030.md) et [docs/V030_IMPLEMENTATION_REPORT.md](docs/V030_IMPLEMENTATION_REPORT.md).
+> Guide pas-à-pas complet : [docs/FIRST_SETUP.md](docs/FIRST_SETUP.md)  
+> Sécurité des identifiants : [docs/CREDENTIALS_SECURITY.md](docs/CREDENTIALS_SECURITY.md)
+
+---
+
+## Documentation
+
+### Utilisateur
+- [docs/FIRST_SETUP.md](docs/FIRST_SETUP.md) — Première installation et configuration guidée
+- [docs/CREDENTIALS_SECURITY.md](docs/CREDENTIALS_SECURITY.md) — Protection des identifiants et limites réelles
+- [docs/CONFIG_SYNCHRONIZATION.md](docs/CONFIG_SYNCHRONIZATION.md) — Synchronisation PC ↔ CoreS3 et résolution de conflit
+- [docs/INTERACTIVE_CONFIGURATION.md](docs/INTERACTIVE_CONFIGURATION.md) — Interface à phrases interactives
+
+### Développeur
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture Web & Firmware `v0.4.0` (`VoiceKit v0.6.7.2`)
+- [docs/GENERIC_FIRMWARE.md](docs/GENERIC_FIRMWARE.md) — Environnement `m5stack-cores3-generic` et build `npm run firmware:build:generic`
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — Protocole USB NDJSON v1 (incluant les commandes de provisioning v0.4.0)
+- [docs/WEB_FLASHER.md](docs/WEB_FLASHER.md) & [docs/FIRMWARE_PACKAGING.md](docs/FIRMWARE_PACKAGING.md) — Flasheur Web et packaging
+- [docs/QUICK_TEST_V040.md](docs/QUICK_TEST_V040.md) & [docs/V040_IMPLEMENTATION_REPORT.md](docs/V040_IMPLEMENTATION_REPORT.md) — Tests matériels et rapport v0.4.0
+
+---
+
+## Section Développeur (compilation optionnelle)
+
+Pour compiler localement le firmware générique distribuable sans secrets :
+```powershell
+npm run firmware:build:generic
+```
+Pour compiler un firmware personnel local avec `firmware/include/secrets.h` (jamais publié, exclu de Git) :
+```powershell
+npm run firmware:build
+```
 
 ---
 
@@ -26,38 +58,7 @@ Voir aussi [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs
 
 ---
 
-## Installation (Windows 11)
-
-### 1. Installer Node.js
-Installer **Node.js LTS (18+)** depuis [nodejs.org](https://nodejs.org/). Vérifier dans PowerShell :
-```powershell
-node -v
-npm -v
-```
-
-### 2. Installer PlatformIO
-Installer PlatformIO Core (via VS Code Extension PlatformIO IDE ou Python `pip install platformio`). Vérifier :
-```powershell
-pio --version
-```
-
-### 3. Configurer les identifiants (secrets)
-Copier `firmware/include/secrets.example.h` vers `firmware/include/secrets.h` :
-```powershell
-Copy-Item firmware\include\secrets.example.h firmware\include\secrets.h
-```
-Éditer `firmware/include/secrets.h` avec vos identifiants :
-```cpp
-#define WIFI_SSID       "VotreSSID"
-#define WIFI_PASSWORD   "VotreMotDePasse"
-#define GEMINI_API_KEY  "VotreCleGemini"
-#define OPENAI_API_KEY  "VotreCleOpenAI"
-```
-> **Sécurité** : `firmware/include/secrets.h` est ignoré par Git (`.gitignore`). Les clés API ne sont jamais transmises au navigateur, jamais stockées en NVS et jamais exportées dans les profils JSON ou diagnostics.
-
----
-
-## Compilation et téléversement du firmware
+## Compilation manuelle (développeurs uniquement)
 
 ### Compiler
 ```powershell

@@ -62,3 +62,13 @@ VoiceKit-Studio est composé de deux sous-systèmes indépendants communiquant e
 - **Aucune simulation** : toutes les actions vocales et métriques proviennent exclusivement du CoreS3 physique.
 - **Zéro secret exposé** : `secrets.h` reste uniquement dans le firmware ; seuls des booléens de disponibilité sont transmis.
 - **Autonomie complète** : le CoreS3 fonctionne sur batterie et Wi-Fi après déconnexion USB.
+
+
+---
+
+## Évolutions v0.4.0 — Easy Installation & Configuration
+
+- **Firmware générique (`v0.4.0`, env `m5stack-cores3-generic`)** : ajout de `CredentialsManager` (namespace NVS `vkcreds`) et `SetupManager` (Wi-Fi externe `WiFi.persistent(false)`, scan 2,4 GHz asynchrone, test Wi-Fi avec rollback, test HTTPS Gemini/OpenAI sur tâche FreeRTOS dédiée, autorisation physique tactile sur écran 320×240).
+- **Synchronisation (`public/js/sync/`)** : `configComparison.js`, `configMerge.js` (matrice 8 cas + fusion contrôlée 3-voies), `configConflictDialog.js`.
+- **Assistant 5 étapes (`public/js/setup/`)** : `setupState.js`, `setupWizard.js`.
+- **Catalogue firmware (`public/js/firmware/`)** : `firmwareCatalog.js`, `firmwareReleaseManager.js`, détection automatique sur `/api/firmware/catalog` (jamais de binaires personnels).

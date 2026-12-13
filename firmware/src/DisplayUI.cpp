@@ -12,6 +12,7 @@ constexpr uint16_t kColorBorder = 0xDEFB;     // Bordure douce (#CBD5E1)
 constexpr uint16_t kColorText = 0x10A3;       // Slate foncé (#0F172A)
 constexpr uint16_t kColorMuted = 0x6B6D;      // Gris texte (#64748B)
 constexpr uint16_t kColorPrimary = 0x233D;    // Bleu principal (#2563EB)
+constexpr uint16_t kColorTurquoise = 0x0596;  // Turquoise VoiceKit (#00B4B4)
 constexpr uint16_t kColorGreen = 0x154A;      // Vert opérationnel (#16A34A)
 constexpr uint16_t kColorOrange = 0xEC61;     // Orange avertissement (#EA580C)
 constexpr uint16_t kColorRed = 0xD945;        // Rouge erreur / STOP (#DC2626)
@@ -116,9 +117,12 @@ ContextualButtonSpec DisplayUI::resolveContextualButton(const DisplayViewModel& 
   }
 }
 
-void DisplayUI::begin(std::function<void()> onMainButton, std::function<void()> onStopButton) {
+void DisplayUI::begin(std::function<void()> onMainButton,
+                      std::function<void()> onStopButton,
+                      std::function<void()> onSetupButton) {
   onMainButton_ = std::move(onMainButton);
   onStopButton_ = std::move(onStopButton);
+  onSetupButton_ = std::move(onSetupButton);
 
   // Règle M5Stack CoreS3 (dalle ILI9342) : paysage natif 320x240 à rotation 0
   M5.Display.setRotation(0);
@@ -138,14 +142,127 @@ bool DisplayUI::hasChanged(const DisplayViewModel& vm) const {
          vm.wifiConnected != lastVm_.wifiConnected ||
          vm.infoLine != lastVm_.infoLine ||
          vm.canRecoverError != lastVm_.canRecoverError ||
-         vm.state != lastVm_.state;
+         vm.state != lastVm_.state ||
+         vm.setupState != lastVm_.setupState ||
+         vm.setupInfoLine != lastVm_.setupInfoLine ||
+         vm.authReason != lastVm_.authReason;
 }
 
 void DisplayUI::update(const DisplayViewModel& vm) {
   if (!hasChanged(vm)) return;
   lastVm_ = vm;
   renderedOnce_ = true;
-  renderFull(vm);
+  if (vm.setupState != SetupUiState::NONE) {
+    renderSetupScreen(vm);
+  } else {
+    renderFull(vm);
+  }
+}
+
+void DisplayUI::renderSetupScreen(const DisplayViewModel& vm) {
+  M5.Display.startWrite();
+  M5.Display.fillScreen(kColorBg);
+
+  // En-tête VoiceKit turquoise
+  M5.Display.fillRoundRect(12, 8, 296, 36, 8, kColorTurquoise);
+  M5.Display.setTextColor(kColorCard, kColorTurquoise);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.drawString("VoiceKit", 160, 26);
+
+  // Carte centrale
+  M5.Display.fillRoundRect(12, 52, 296, 100, 10, kColorCard);
+  M5.Display.drawRoundRect(12, 52, 296, 100, 10, kColorBorder);
+
+  const char* title = "Bienvenue !";
+  String line1 = "Connecte-moi a VoiceKit Studio";
+  String line2 = "pour commencer.";
+  const char* btnLabel = "Configuration USB";
+  uint16_t btnColor = kColorTurquoise;
+  bool btnEnabled = true;
+
+  switch (vm.setupState) {
+    case SetupUiState::WAITING_PC:
+      title = "Pret pour le PC";
+      line1 = "Ouvre VoiceKit Studio sur ton PC";
+      line2 = "pour configurer ton assistant.";
+      btnLabel = "Configuration USB active";
+      btnColor = kColorGreen;
+      break;
+    case SetupUiState::AUTHORIZING:
+      title = "Autorisation USB";
+      line1 = vm.authReason.isEmpty() ? "Confirmation requise sur CoreS3" : vm.authReason;
+      line2 = "Touche le bouton pour confirmer.";
+      btnLabel = "AUTORISER";
+      btnColor = kColorGreen;
+      break;
+    case SetupUiState::RECEIVING:
+      title = "Reception...";
+      line1 = vm.setupInfoLine.isEmpty() ? "Reception des parametres..." : vm.setupInfoLine;
+      line2 = "Laisse le cable USB branche.";
+      btnLabel = "PATIENTER...";
+      btnColor = kColorDisabled;
+      btnEnabled = false;
+      break;
+    case SetupUiState::WIFI_CONNECTING:
+      title = "Connexion Wi-Fi";
+      line1 = "Verification du reseau Wi-Fi...";
+      line2 = "Laisse le cable USB branche.";
+      btnLabel = "CONNEXION...";
+      btnColor = kColorOrange;
+      btnEnabled = false;
+      break;
+    case SetupUiState::AI_CHECKING:
+      title = "Service IA";
+      line1 = "Verification de la cle API...";
+      line2 = "Ne debranche pas le CoreS3.";
+      btnLabel = "VERIFICATION...";
+      btnColor = kColorPrimary;
+      btnEnabled = false;
+      break;
+    case SetupUiState::DONE:
+      title = "Configuration terminee";
+      line1 = "Ton assistant est pret !";
+      line2 = "Demarrage de l'interface...";
+      btnLabel = "PRET";
+      btnColor = kColorGreen;
+      btnEnabled = false;
+      break;
+    case SetupUiState::ERROR:
+      title = "Erreur";
+      line1 = vm.setupInfoLine.isEmpty() ? "Une erreur est survenue." : vm.setupInfoLine;
+      line2 = "Reessaie depuis VoiceKit Studio.";
+      btnLabel = "Configuration USB";
+      btnColor = kColorOrange;
+      break;
+    case SetupUiState::SETUP_REQUIRED:
+    default:
+      break;
+  }
+
+  M5.Display.setTextColor(kColorText, kColorCard);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.drawString(title, 160, 76);
+
+  M5.Display.setTextColor(kColorMuted, kColorCard);
+  M5.Display.setTextSize(1);
+  if (line1.length() > 42) line1 = line1.substring(0, 42);
+  if (line2.length() > 42) line2 = line2.substring(0, 42);
+  M5.Display.drawString(line1, 160, 108);
+  M5.Display.drawString(line2, 160, 128);
+
+  // Bouton tactile principal
+  M5.Display.fillRoundRect(kMainBtnX, kMainBtnY, kMainBtnW, kMainBtnH, kMainBtnRadius, btnColor);
+  if (!btnEnabled) {
+    M5.Display.drawRoundRect(kMainBtnX, kMainBtnY, kMainBtnW, kMainBtnH, kMainBtnRadius, kColorBorder);
+  }
+  M5.Display.setTextColor(kColorCard, btnColor);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString(btnLabel, kMainBtnX + kMainBtnW / 2, kMainBtnY + kMainBtnH / 2);
+  M5.Display.setTextDatum(top_left);
+
+  M5.Display.endWrite();
 }
 
 void DisplayUI::renderFull(const DisplayViewModel& vm) {
@@ -266,6 +383,12 @@ void DisplayUI::pollTouch() {
   int16_t ty = detail.y;
 
   if (!hitRect(tx, ty, kMainBtnX, kMainBtnY, kMainBtnW, kMainBtnH)) {
+    return;
+  }
+
+  // En mode configuration ou autorisation USB, le bouton tactile déclenche le gestionnaire dédié
+  if (lastVm_.setupState != SetupUiState::NONE) {
+    if (onSetupButton_) onSetupButton_();
     return;
   }
 

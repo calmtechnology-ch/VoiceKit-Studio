@@ -6,6 +6,20 @@
 const MAX_LOG_ENTRIES = 250;
 const MAX_COMMAND_METRICS = 40;
 
+/**
+ * Filtre défensif empêchant toute fuite accidentelle de clé API ou mot de passe
+ * dans les journaux affichés ou exportés.
+ */
+export function sanitizeLogText(raw) {
+  let s = String(raw || '');
+  s = s.replace(/AIza[0-9A-Za-z\-_]{12,}/g, '[CLE_MASQUEE]');
+  s = s.replace(/sk-[A-Za-z0-9\-_]{12,}/g, '[CLE_MASQUEE]');
+  s = s.replace(/(Bearer\s+)[A-Za-z0-9\-_.]+/gi, '$1[CLE_MASQUEE]');
+  s = s.replace(/([?&]key=)[^&\s"']+/gi, '$1[CLE_MASQUEE]');
+  s = s.replace(/("(?:apiKey|password|wifiPassword|geminiApiKey|openAiApiKey|secret)"\s*:\s*)"[^"]*"/gi, '$1"[MASQUE]"');
+  return s;
+}
+
 export function createDiagnosticsManager() {
   let latestMetrics = null;
   const logs = [];
@@ -21,7 +35,7 @@ export function createDiagnosticsManager() {
       time: formatTime(),
       level, // 'info' | 'warn' | 'error'
       source,
-      message: String(message || ''),
+      message: sanitizeLogText(message),
     };
     logs.unshift(entry);
     if (logs.length > MAX_LOG_ENTRIES) {
@@ -109,7 +123,7 @@ export function createDiagnosticsManager() {
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        application: 'VoiceKit-Studio v0.3.0',
+        application: 'VoiceKit-Studio v0.4.0',
         usbConnection: connectionState || 'disconnected',
         deviceInfo: deviceInfo || null,
         activeConfigSummary: safeConfig,
