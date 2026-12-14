@@ -1,4 +1,4 @@
-# VoiceKit Studio v0.6.0 — Web Edition
+# VoiceKit Studio v0.6.1 — Web Edition
 
 **VoiceKit Studio** transforme votre **M5Stack CoreS3** en assistant vocal autonome en quelques minutes, sans connaissances en programmation ni manipulation technique.
 
@@ -21,7 +21,7 @@
 ## Utilisateur
 
 1. **Ouvrir VoiceKit Studio** dans **Google Chrome** ou **Microsoft Edge** :
-   - **Web Edition (HTTPS)** : la cible de publication GitHub Pages est `https://calmtechnology-ch.github.io/VoiceKit-Studio/` *(en cours de préparation — disponible une fois le déploiement manuel validé et vérifié)*. En prévisualisation locale statique : `npm run preview:web -- --base-path /VoiceKit-Studio --port 4173`.
+   - **Web Edition (HTTPS)** : [Ouvrir VoiceKit Studio](https://calmtechnology-ch.github.io/VoiceKit-Studio/). En prévisualisation locale statique : `npm run preview:web -- --base-path /VoiceKit-Studio --port 4173`.
    - **Local Edition** : double-cliquez sur **`start.bat`** et ouvrez **`http://127.0.0.1:3000`**.
 2. **Brancher votre CoreS3** en USB-C et cliquer sur **Connecter mon CoreS3** pour autoriser le port USB dans le navigateur (une seule fois par adresse).
 3. **Installer VoiceKit si votre CoreS3 est vierge** : cliquez sur **Installer ou récupérer VoiceKit** directement depuis le navigateur (aucun téléchargement manuel ni compilation).
@@ -45,7 +45,7 @@ npm run firmware:build:generic # Compiler le paquet firmware générique sans se
 npm run firmware:build         # Compiler un paquet personnel local (exclu de Git)
 ```
 
-> **Compatibilité firmware :** VoiceKit Studio `v0.6.0` fonctionne directement avec le firmware `v0.4.0` (protocole NDJSON v1, `VoiceKit v0.6.7.2`). **Aucun reflashage ni réinitialisation du CoreS3 n'est requis.**
+> **Version bilingue** — Le sélecteur FR / EN règle la langue de Studio et de l’assistant. Le firmware `v0.4.1` est nécessaire pour traduire aussi l’écran du CoreS3. Le firmware `v0.4.0` conserve son affichage en français.
 
 ---
 

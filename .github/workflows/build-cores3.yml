@@ -1,0 +1,29 @@
+name: Build CoreS3 generic firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/studio-0.6.1]
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: python3 -m pip install platformio
+      - run: npm run firmware:build:generic
+      - run: npm run build:web
+      - run: npm run verify:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoreS3-generic
+          path: dist-web/firmware/generic/
+          if-no-files-found: error
+      - run: npm test
