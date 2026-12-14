@@ -2899,3 +2899,31 @@ body :focus-visible,
   display: flex;
   justify-content: flex-end;
 }
+
+#studio-language {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid #ffffff30;
+  border-radius: 2rem;
+  padding: 3px;
+  gap: 2px;
+}
+#studio-language button {
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  color: #c4d2d8;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+  padding: 8px 11px;
+}
+#studio-language button[aria-pressed="true"] { background: #e5ff68; color: #101b20; }
+#studio-language button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+#studio-language button:hover { box-shadow: inset 0 0 0 1px #e5ff68; }
+@media (max-width: 1100px) {
+  .vk-header .vk-header-right { flex-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  .vk-header { grid-template-columns: minmax(0, 1fr); }
+  .vk-header .vk-header-right { grid-column: 1; justify-content: space-between; }
+}
