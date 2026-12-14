@@ -59,6 +59,7 @@ uint32_t g_lastDiagPushMs = 0;
 vkstudio::DisplayViewModel buildCurrentViewModel() {
   vkstudio::DisplayViewModel vm =
       g_voiceController.buildDisplayViewModel(g_configManager.getActiveConfig());
+  vm.english = g_serialProtocol.useEnglishDisplay();
   vm.setupState = g_setupManager.getUiState();
   vm.setupInfoLine = g_setupManager.getUiInfoLine();
   vm.authReason = g_setupManager.getAuthReason();

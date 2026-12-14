@@ -60,6 +60,8 @@ import {
 import { getFriendlyVoiceStateLabel } from './errors/userMessages.js';
 import { createVoicePreviewController } from './voicePreview.js';
 
+import { alignAssistant, installLanguageSwitch, readLocale, translate } from './language.js';
+
 const DEFAULT_TEST_PHRASE =
   "Bonjour, je suis votre assistant vocal. Comment puis-je vous aider aujourd'hui ?";
 const LOGO_WAVE_HEIGHTS = [10, 20, 30, 16, 24, 10];
@@ -146,6 +148,56 @@ let pendingWifiScanResolve = null;
 let pendingWifiTestResolve = null;
 let pendingProviderTestResolve = null;
 let voiceActionInFlight = false;
+
+let locale = readLocale();
+let setInterface;
+
+function syncSetupDisplay() {
+  if (!locale || state.connectionState !== 'connected' || !state.capabilities) return;
+  const language = locale.slice(0, 2);
+  if (!state.capabilities.supportsDisplayLanguage) {
+    if (language === 'en') showToast('warning', 'The CoreS3 screen needs VoiceKit Studio firmware 0.4.1 or later for English.', 8000);
+    return;
+  }
+  if (resolveAppView(state).view !== APP_VIEWS.CONFIG) return;
+  serial.sendCommand('set_display_language', { language }).then(response => {
+    if (!response?.ok || response.data?.language !== language) throw new Error('Display language');
+  }).catch(() => {
+    if (state.connectionState === 'connected' && locale?.startsWith(language)) {
+      showToast('warning', language === 'en' ? 'Could not change the CoreS3 screen language.'
+        : 'Impossible de changer la langue de l’écran du CoreS3.', 5000);
+    }
+  });
+}
+
+function chooseLanguage(lang, exactLocale) {
+  if (state.flashingActive) return;
+  const current = state.draftConfig.language;
+  locale = exactLocale || (current?.startsWith(lang + '-') ? current : lang === 'en' ? 'en-US' : 'fr-CH');
+  setInterface(locale);
+  syncSetupDisplay();
+  // During setup the final save carries the language. Never send an incomplete draft.
+  if (state.connectionState === 'connected' && state.deviceLoadState === 'ready'
+      && [APP_VIEWS.STUDIO, APP_VIEWS.DEVICE].includes(resolveAppView(state).view)) {
+    applyLanguage();
+  }
+}
+
+function applyLanguage() {
+  if (!locale || state.conflictSuspended) return;
+  const next = cloneConfig(state.draftConfig);
+  alignAssistant(next, locale);
+  if (!getChangedFieldKeys(state.draftConfig, next).size) return;
+  const check = validateConfig(next, state.voiceCatalog);
+  if (!check.valid) {
+    showToast('error', check.errors.join(' '), 5000);
+    return;
+  }
+  recordUserModification(state.draftConfig, next);
+  state.draftConfig = next;
+  renderAll();
+  configSync.scheduleApply({ debounceMs: 200 });
+}
 
 function recordUserModification(prevConfig, nextConfig) {
   const changed = getChangedFieldKeys(prevConfig, nextConfig);
@@ -754,6 +806,11 @@ async function syncFromDevice({ isInitialLoad = false } = {}) {
         state.lastDeviceId = currentDeviceId;
         state.userModifiedFields.clear();
         state.conflictSuspended = false;
+        // A deliberate 'keep device settings' takes priority over browser preferences.
+        if (/^(fr|en)-/.test(remoteActive.language)) {
+          locale = remoteActive.language;
+          setInterface(locale);
+        }
         renderAll();
       },
       onUsePc: () => {
@@ -764,6 +821,7 @@ async function syncFromDevice({ isInitialLoad = false } = {}) {
           modifiedFields: decision.effectiveModifiedFields,
           voiceCatalog: state.voiceCatalog,
         });
+        alignAssistant(mergedConfig, locale);
         state.draftConfig = mergedConfig;
         state.lastDeviceId = currentDeviceId;
         state.conflictSuspended = false;
@@ -786,6 +844,12 @@ async function syncFromDevice({ isInitialLoad = false } = {}) {
   state.conflictSuspended = false;
   state.deviceLoadState = 'ready';
   state.deviceLoadError = '';
+  if (!locale && /^(fr|en)-/.test(remoteActive.language)) {
+    locale = remoteActive.language;
+    setInterface(locale, false);
+  }
+  if (isInitialLoad || setupRequired || state.setupJustCompleted) syncSetupDisplay();
+  if (!setupRequired && !state.setupJustCompleted) applyLanguage();
   renderAll();
 }
 
@@ -1004,7 +1068,7 @@ async function completeSetupAndEnterStudio() {
   if (!isVoiceCompatible(targetProvider, next.voice, state.voiceCatalog)) {
     next.voice = getDefaultVoiceForProvider(targetProvider);
   }
-  if (!next.language) next.language = 'fr-CH';
+  alignAssistant(next, locale || (/^(fr|en)-/.test(next.language) ? next.language : 'fr-CH'));
   if (!Number.isInteger(next.volume) || next.volume <= 0) next.volume = 60;
 
   // Enregistrer et vérifier réellement la confirmation du CoreS3
@@ -1065,6 +1129,7 @@ async function handleRestoreConfig() {
     state.lastSyncedConfig = cloneConfig(active);
     state.userModifiedFields.clear();
     state.promptRequiresReboot = false;
+    applyLanguage();
     showToast('success', 'Derniers réglages enregistrés restaurés.', 3500);
     renderAll();
   } catch (err) {
@@ -1086,6 +1151,7 @@ async function handleResetAssistantOnDevice() {
     state.savedConfig = cloneConfig(active);
     state.lastSyncedConfig = cloneConfig(active);
     state.userModifiedFields.clear();
+    applyLanguage();
     showToast('success', 'Réglages réinitialisés.', 3500);
     renderAll();
   } catch (err) {
@@ -1167,6 +1233,7 @@ function loadProfileByIndex(idx) {
   if (!item) return;
   const prev = cloneConfig(state.draftConfig);
   const { nextConfig } = buildDraftFromProfile(item.config, state.voiceCatalog);
+  alignAssistant(nextConfig, locale);
   state.draftConfig = nextConfig;
   recordUserModification(prev, nextConfig);
   renderAll();
@@ -1249,6 +1316,7 @@ function bindGlobalEvents() {
       state.profilesManager.addCustomProfile(imported);
       const prev = cloneConfig(state.draftConfig);
       state.draftConfig = cloneConfig(imported);
+      alignAssistant(state.draftConfig, locale);
       recordUserModification(prev, state.draftConfig);
       showToast('success', `Profil « ${imported.profileName} » importé.`, 3500);
       renderAll();
@@ -1369,7 +1437,7 @@ async function init() {
     actions: {
       triggerVoiceButton: handleTriggerVoiceButton,
       stopImmediate: handleStopImmediate,
-      testVoice: () => voicePreview.listen({ text: state.testPhrase }),
+      testVoice: () => voicePreview.listen({ text: state.draftConfig.language.startsWith('en-') ? translate(state.testPhrase) : state.testPhrase }),
       retrySync: () => configSync.retry(),
       restartDevice: async () => {
         try {
@@ -1405,6 +1473,10 @@ async function init() {
       updateDraftField: (field, value, opts = {}) => {
         const prev = cloneConfig(state.draftConfig);
         const candidate = cloneConfig(state.draftConfig);
+        if (field === 'language' && /^(fr|en)-/.test(value)) {
+          chooseLanguage(value.slice(0, 2), value);
+          return;
+        }
         candidate[field] = value;
         if (opts.alsoUnmute) candidate.muted = false;
         if (opts.muteIfZero && value === 0) candidate.muted = true;
@@ -1521,6 +1593,7 @@ async function init() {
     },
   });
 
+  setInterface = installLanguageSwitch(locale, chooseLanguage);
   bindGlobalEvents();
   await state.profilesManager.loadBuiltInProfiles();
   renderAll();

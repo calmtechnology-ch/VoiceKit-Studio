@@ -35,6 +35,7 @@ struct ContextualButtonSpec {
 };
 
 struct DisplayViewModel {
+  bool english = false;
   String assistantName = "Oscar";
   String provider = "gemini";
   String voice = "Kore";
