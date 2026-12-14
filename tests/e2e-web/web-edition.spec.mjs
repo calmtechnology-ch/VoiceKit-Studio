@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { APP_VERSION } from '../../public/js/views/viewRouter.js';
 import path from 'node:path';
 import { createMockSerialInitScript } from '../e2e/mockSerialHarness.js';
 
@@ -134,7 +135,7 @@ test('WEB-A / WEB-B / WEB-C — Sous-répertoire /VoiceKit-Studio/, zéro 404, z
 
   await page.goto(APP_URL, { waitUntil: 'networkidle' });
   await expect(page.locator('#view-home')).toBeVisible();
-  await expect(page.locator('#vk-footer-edition')).toHaveText('VoiceKit Studio v0.6.0 · Web Edition · CalmTechnology');
+  await expect(page.locator('#vk-footer-edition')).toHaveText(`VoiceKit Studio v${APP_VERSION} · Web Edition · CalmTechnology`);
 
   // Vérifie que data/profiles.json a bien été chargé depuis /VoiceKit-Studio/data/profiles.json
   const loadedProfiles = mon.allRequests.some((r) => r.url.endsWith('/VoiceKit-Studio/data/profiles.json'));
