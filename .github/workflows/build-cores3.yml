@@ -27,3 +27,5 @@ jobs:
           path: dist-web/firmware/generic/
           if-no-files-found: error
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:web

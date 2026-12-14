@@ -232,7 +232,7 @@ test('v0.4.0 — Filtrage strict des secrets dans les journaux et diagnostics', 
   assert.equal(sanitizeLogText('GET /models?key=SecretVal123 HTTP/1.1').includes('SecretVal123'), false);
 });
 
-test('v0.4.0 — Environnement générique PlatformIO et paquet générique sans secrets', () => {
+test('v0.4.1 — Environnement générique PlatformIO et paquet générique sans secrets', () => {
   const ini = fs.readFileSync(path.resolve('firmware/platformio.ini'), 'utf8');
   assert.match(ini, /\[env:m5stack-cores3-generic\]/);
   assert.match(ini, /-DVOICEKIT_GENERIC_FIRMWARE=1/);
@@ -242,12 +242,13 @@ test('v0.4.0 — Environnement générique PlatformIO et paquet générique sans
 
   // Vérification du paquet générique généré s'il existe
   const latestPath = path.resolve('firmware-packages/generic/latest.json');
-  assert.equal(fs.existsSync(latestPath), true, 'Le paquet générique v0.4.0 doit être généré');
+  assert.equal(fs.existsSync(latestPath), true, 'Le paquet générique v0.4.1 doit être généré');
   const latest = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
   const manifestPath = path.resolve('firmware-packages/generic', latest.packageDir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-  assert.equal(manifest.firmwareVersion, '0.4.0');
+  assert.equal(latest.firmwareVersion, '0.4.1');
+  assert.equal(manifest.firmwareVersion, latest.firmwareVersion);
   assert.equal(manifest.category, 'generic');
   assert.equal(manifest.containsSecrets, false);
   const valid = validateManifestStructure(manifest);

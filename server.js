@@ -106,6 +106,17 @@ function findLocalGenericPackage() {
     if (manifest.containsSecrets || manifest.category === 'personal') {
       return null;
     }
+    const header = fs.readFileSync(path.join(__dirname, 'firmware', 'include', 'Version.h'), 'utf8');
+    const expected = header.match(/kFirmwareVersion\s*=\s*"([^"]+)"/)?.[1];
+    if (!expected || manifest.firmwareVersion !== expected) return null;
+    const dir = path.dirname(manifestPath);
+    if (!Array.isArray(manifest.files) || !manifest.files.some(file => file.role === 'firmware')) return null;
+    for (const file of manifest.files) {
+      const binary = path.resolve(dir, file.path);
+      if (!binary.startsWith(dir + path.sep)) return null;
+      const stat = fs.statSync(binary);
+      if (!stat.isFile() || stat.size !== file.size) return null;
+    }
     return {
       source: 'local-generic',
       packageDir: candidateDir,
