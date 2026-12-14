@@ -113,6 +113,7 @@ export function getRuntimeConfig({
     isLocalEdition: !isWebEdition,
     appBaseUrl,
     profilesCatalogUrl: isWebEdition ? resolve('data/profiles.json') : resolve('api/profiles'),
+    quizDefinitionUrl: resolve('apps/interactive-quiz.json'),
     firmwareCatalogUrl: isWebEdition ? resolve('data/firmware-catalog.json') : resolve('api/firmware/catalog'),
     officialFirmwareUrl: isWebEdition ? resolve('data/firmware-catalog.json') : resolve('api/firmware/official'),
     esptoolBundleUrl: resolve('vendor/esptool-js/bundle.js'),

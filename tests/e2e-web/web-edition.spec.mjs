@@ -598,3 +598,51 @@ test('WEB-K — Contrôle visuel et captures d’écran (1366x768 et 1920x1080)'
   }
   await studioPage.close();
 });
+
+
+test('v0.7.0 Web Edition — Onglet Applications, Quiz interactif et zéro appel /api/*', async ({ page }) => {
+  const monitors = attachStrictMonitors(page);
+  await page.addInitScript(createMockSerialInitScript(), {
+    authorizedDevices: [
+      makeConfiguredDevice('oscar', OSCAR_CONFIG, {
+        deviceInfo: {
+          firmware: 'VoiceKit-Studio',
+          version: '0.5.0',
+          voiceKitVersion: '0.6.7.2',
+          board: 'M5Stack-CoreS3',
+          deviceId: 'cores3-oscar-v050',
+          protocolVersion: 1,
+        },
+        capabilities: {
+          supportsProvisioning: true,
+          supportsDisplayLanguage: true,
+          supportsApplications: true,
+          applicationEngineVersion: 1,
+          maxApplicationBytes: 32768,
+          hardwareCapabilities: ['display', 'touch', 'microphone', 'speaker', 'storage'],
+          providers: {
+            gemini: { available: true, model: 'models/gemini-2.5-flash-native-audio-latest' },
+            openai: { available: true, model: 'gpt-realtime-2.1-mini' },
+          },
+        },
+      }),
+    ],
+  });
+
+  await page.goto(APP_URL, { waitUntil: 'networkidle' });
+  await expect(page.locator('#nav-applications')).toBeVisible();
+  await page.click('#nav-applications');
+  await expect(page.locator('#view-applications')).toBeVisible();
+  await expect(page.locator('.vk-app-card')).toHaveCount(2);
+
+  await page.click('.vk-app-card[data-app-id="interactive-quiz"] [data-app-action="configure-quiz"]');
+  await expect(page.locator('#quiz-interactive-sentences')).toContainText('Je souhaite faire un quiz de');
+  await page.click('#btn-quiz-activate');
+  await expect(page.locator('.vk-quiz-topbar .vk-app-badge')).toContainText('Actif');
+
+  expect(monitors.forbiddenApiCalls).toEqual([]);
+  expect(monitors.failed404).toEqual([]);
+  expect(monitors.externalRequests).toEqual([]);
+  expect(monitors.pageErrors).toEqual([]);
+  expect(monitors.consoleErrors).toEqual([]);
+});

@@ -35,6 +35,7 @@
 #endif
 
 #include "AppConfig.h"
+#include "ApplicationManager.h"
 #include "ConfigManager.h"
 #include "CredentialsManager.h"
 #include "Diagnostics.h"
@@ -53,8 +54,10 @@ vkstudio::Diagnostics g_diagnostics;
 vkstudio::VoiceController g_voiceController;
 vkstudio::SerialProtocol g_serialProtocol;
 vkstudio::DisplayUI g_displayUi;
+vkstudio::ApplicationManager g_appManager;
 
 uint32_t g_lastDiagPushMs = 0;
+bool g_lastSetupOverlayActive = false;
 
 vkstudio::DisplayViewModel buildCurrentViewModel() {
   vkstudio::DisplayViewModel vm =
@@ -93,8 +96,12 @@ void setup() {
       []() { g_voiceController.triggerStop(); },
       []() { g_setupManager.onTouchAction(); });
 
-  g_serialProtocol.begin(
-      &g_configManager, &g_voiceController, &g_diagnostics, &g_credentialsManager, &g_setupManager);
+  g_serialProtocol.begin(&g_configManager,
+                         &g_voiceController,
+                         &g_diagnostics,
+                         &g_credentialsManager,
+                         &g_setupManager,
+                         &g_appManager);
 
   vkstudio::SetupManagerEvents setupEvents;
   setupEvents.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
@@ -141,10 +148,21 @@ void setup() {
 
   // Garantit la synchronisation RAM après éventuel fournisseur de remplacement au démarrage
   g_configManager.setActiveConfig(g_voiceController.getActiveConfig());
-  g_displayUi.update(buildCurrentViewModel());
+
+  // Initialisation du moteur d'applications (restaure l'application enregistrée ou Assistant personnel par défaut)
+  vkstudio::ApplicationManagerCallbacks appCallbacks;
+  appCallbacks.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
+    g_serialProtocol.emitEvent(name, std::move(fillData));
+  };
+  g_appManager.begin(&g_configManager, &g_voiceController, &g_displayUi, std::move(appCallbacks));
+
+  if (g_setupManager.getUiState() != vkstudio::SetupUiState::NONE || !g_appManager.activeAppOwnsDisplay()) {
+    g_displayUi.update(buildCurrentViewModel());
+  }
 }
 
 void loop() {
+  const uint32_t loopStartUs = micros();
   M5.update();
 
   // 1. Gestion Wi-Fi non bloquante, scan, tests et autorisation physique USB
@@ -156,9 +174,27 @@ void loop() {
   // 3. Protocole USB NDJSON non bloquant (toujours actif même sans Wi-Fi ni clés)
   g_serialProtocol.poll();
 
-  // 4. Interface tactile autonome 320x240 (accueil / autorisation ou voix)
-  g_displayUi.pollTouch();
-  g_displayUi.update(buildCurrentViewModel());
+  // 4. Interface tactile autonome 320x240 :
+  //    - Si Setup / autorisation USB est actif, DisplayUI garde la priorité absolue.
+  //    - Sinon, si l'application active possède l'écran (ex. Quiz), elle gère son propre rendu/tactile.
+  //    - Sinon (Assistant personnel), DisplayUI fonctionne à l'identique de la v0.4.1.
+  const bool setupOverlayActive = (g_setupManager.getUiState() != vkstudio::SetupUiState::NONE);
+  if (g_lastSetupOverlayActive && !setupOverlayActive) {
+    g_displayUi.invalidate();
+    g_appManager.onDisplayOverlayDismissed();
+  }
+  g_lastSetupOverlayActive = setupOverlayActive;
+
+  if (setupOverlayActive) {
+    g_displayUi.pollTouch();
+    g_displayUi.update(buildCurrentViewModel());
+  } else if (g_appManager.activeAppOwnsDisplay()) {
+    g_appManager.update();
+  } else {
+    g_appManager.update();
+    g_displayUi.pollTouch();
+    g_displayUi.update(buildCurrentViewModel());
+  }
 
   // 5. Diagnostics périodiques à fréquence limitée, suspendus pendant l'audio actif
   uint32_t now = millis();
@@ -167,8 +203,10 @@ void loop() {
     g_lastDiagPushMs = now;
     g_serialProtocol.emitEvent("diagnostics", [](JsonObject d) {
       g_diagnostics.writeToJson(d, g_voiceController.buildRuntimeSnapshot());
+      g_appManager.writeDiagnosticsJson(d);
     });
   }
 
+  g_diagnostics.recordMainLoopDurationUs(micros() - loopStartUs);
   delay(2);
 }

@@ -94,8 +94,8 @@ Once configuration is saved to your CoreS3, **you can unplug your computer**. Yo
 
 | Component | Stable version |
 | --- | --- |
-| **VoiceKit Studio** | `v0.6.1` |
-| **CoreS3 Firmware** | `v0.4.1` |
+| **VoiceKit Studio** | `v0.7.0` (development branch `develop/v0.7.0`, stable release `v0.6.1`) |
+| **CoreS3 Firmware** | `v0.5.0` (Application Engine; `v0.4.1` remains compatible for Personal Assistant) |
 | **VoiceKit Library** | `v0.6.7.2` |
 | **Hardware** | M5Stack CoreS3 (ESP32-S3) |
 | **Languages** | English / Français |
@@ -211,11 +211,18 @@ If your CoreS3 does not respond or needs manual recovery, enter **download mode*
 - [docs/FIRST_SETUP.md](docs/FIRST_SETUP.md) — First-time setup and smart USB reconnection
 - [docs/WEB_SECURITY.md](docs/WEB_SECURITY.md) & [docs/CREDENTIALS_SECURITY.md](docs/CREDENTIALS_SECURITY.md) — Privacy model, CSP, and security boundaries
 - [docs/CONFIG_SYNCHRONIZATION.md](docs/CONFIG_SYNCHRONIZATION.md) — PC ↔ CoreS3 configuration synchronization
-- [docs/QUICK_TEST_V060.md](docs/QUICK_TEST_V060.md) — Quick hardware verification checklist
+- [docs/CREATE_YOUR_FIRST_APPLICATION.md](docs/CREATE_YOUR_FIRST_APPLICATION.md) — Create or customize a Quiz in JSON without coding
+- [docs/QUICK_TEST_V070.md](docs/QUICK_TEST_V070.md) — Quick hardware verification checklist (v0.7.0)
+- [docs/QUICK_TEST_V060.md](docs/QUICK_TEST_V060.md) — Quick hardware verification checklist (v0.6.0)
 
 ### Technical reference
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Unified architecture (Web Edition, Local Edition, and firmware)
+- [docs/APPLICATION_ENGINE.md](docs/APPLICATION_ENGINE.md) — Embedded Application Engine architecture (v0.7.0 / Firmware v0.5.0)
+- [docs/APPLICATION_SCHEMA.md](docs/APPLICATION_SCHEMA.md) — Versioned JSON declarative application schema
+- [docs/APPLICATION_PROTOCOL.md](docs/APPLICATION_PROTOCOL.md) — USB NDJSON application & chunked transfer protocol
+- [docs/APPLICATION_ENGINE_ANALYSIS.md](docs/APPLICATION_ENGINE_ANALYSIS.md) — Pre-implementation technical analysis
+- [docs/V070_IMPLEMENTATION_REPORT.md](docs/V070_IMPLEMENTATION_REPORT.md) — v0.7.0 implementation report
 - [docs/PROTOCOL.md](docs/PROTOCOL.md) — USB NDJSON v1 serial protocol
 - [docs/GENERIC_FIRMWARE.md](docs/GENERIC_FIRMWARE.md) & [docs/WEB_FLASHER.md](docs/WEB_FLASHER.md) — Generic firmware packaging and browser flasher
 - [docs/WEB_DEPLOYMENT.md](docs/WEB_DEPLOYMENT.md) — Static build, verification, and GitHub Pages deployment

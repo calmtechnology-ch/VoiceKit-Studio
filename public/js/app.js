@@ -45,6 +45,19 @@ import {
   mergeLocalChangesOntoRemote,
   pruneRevertedModifiedFields,
 } from './sync/configMerge.js';
+import {
+  INTERACTIVE_QUIZ_APP_ID,
+  PERSONAL_ASSISTANT_APP_ID,
+  createApplicationRegistry,
+  createPersonalAssistantDefinition,
+} from './apps/applicationRegistry.js';
+import { createApplicationTransferManager } from './apps/applicationTransfer.js';
+import {
+  DEFAULT_QUIZ_SETTINGS,
+  buildQuizApplicationDefinition,
+  normalizeQuizSettings,
+} from './apps/quizConfig.js';
+import { createApplicationsView } from './views/applicationsView.js';
 import { createDeviceView } from './views/deviceView.js';
 import { createHomeView } from './views/homeView.js';
 import { createInfoDialog } from './views/infoDialog.js';
@@ -129,13 +142,27 @@ const state = {
   testPhrase: DEFAULT_TEST_PHRASE,
   diagnosticsManager: createDiagnosticsManager(),
   profilesManager: createProfilesManager(),
+  activeApplication: {
+    id: PERSONAL_ASSISTANT_APP_ID,
+    type: 'assistant',
+    preview: false,
+    persistedId: PERSONAL_ASSISTANT_APP_ID,
+  },
+  configuringAppId: null,
+  quizCatalog: null,
+  quizSettings: { ...DEFAULT_QUIZ_SETTINGS },
+  appTransferInFlight: false,
+  appTransferProgress: null,
+  quizLiveStatus: null,
 };
 
 let toastTimer = null;
 let homeView = null;
 let setupView = null;
+let applicationsView = null;
 let studioView = null;
 let deviceView = null;
+const applicationRegistry = createApplicationRegistry();
 let fieldEditor = null;
 let firmwareDialogController = null;
 let conflictDialog = null;
@@ -178,8 +205,11 @@ function chooseLanguage(lang, exactLocale) {
   syncSetupDisplay();
   // During setup the final save carries the language. Never send an incomplete draft.
   if (state.connectionState === 'connected' && state.deviceLoadState === 'ready'
-      && [APP_VIEWS.STUDIO, APP_VIEWS.DEVICE].includes(resolveAppView(state).view)) {
+      && [APP_VIEWS.STUDIO, APP_VIEWS.DEVICE, APP_VIEWS.APPLICATIONS].includes(resolveAppView(state).view)) {
     applyLanguage();
+  }
+  if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+    applicationsView.render(state);
   }
 }
 
@@ -239,11 +269,23 @@ function renderHeader(route) {
   ensureWaveBars(logoWave, LOGO_WAVE_HEIGHTS);
 
   const connected = state.connectionState === 'connected' && state.deviceLoadState === 'ready';
-  const showMainNav = route?.view === APP_VIEWS.STUDIO || route?.view === APP_VIEWS.DEVICE;
+  const showMainNav =
+    route?.view === APP_VIEWS.STUDIO ||
+    route?.view === APP_VIEWS.DEVICE ||
+    route?.view === APP_VIEWS.APPLICATIONS;
 
   const navEl = document.getElementById('header-nav');
   if (navEl) {
     navEl.hidden = !showMainNav;
+  }
+
+  const navApplications = document.getElementById('nav-applications');
+  if (navApplications) {
+    if (route?.view === APP_VIEWS.APPLICATIONS) {
+      navApplications.setAttribute('aria-current', 'page');
+    } else {
+      navApplications.removeAttribute('aria-current');
+    }
   }
 
   const navAssistant = document.getElementById('nav-assistant');
@@ -349,11 +391,13 @@ function renderAll() {
 
   const homeEl = document.getElementById('view-home');
   const setupEl = document.getElementById('view-setup');
+  const applicationsEl = document.getElementById('view-applications');
   const studioEl = document.getElementById('view-studio');
   const deviceEl = document.getElementById('view-device');
 
   if (homeEl) homeEl.hidden = route.view !== APP_VIEWS.HOME;
   if (setupEl) setupEl.hidden = route.view !== APP_VIEWS.CONFIG;
+  if (applicationsEl) applicationsEl.hidden = route.view !== APP_VIEWS.APPLICATIONS;
   if (studioEl) studioEl.hidden = route.view !== APP_VIEWS.STUDIO;
   if (deviceEl) deviceEl.hidden = route.view !== APP_VIEWS.DEVICE;
 
@@ -361,6 +405,8 @@ function renderAll() {
     homeView.render(state, route);
   } else if (route.view === APP_VIEWS.CONFIG && setupView) {
     setupView.render(state, route);
+  } else if (route.view === APP_VIEWS.APPLICATIONS && applicationsView) {
+    applicationsView.render(state);
   } else if (route.view === APP_VIEWS.STUDIO && studioView) {
     studioView.render(state, route);
   } else if (route.view === APP_VIEWS.DEVICE && deviceView) {
@@ -585,6 +631,68 @@ const serial = createSerialClient({
         }
         renderAll();
         break;
+      case 'application_loaded':
+      case 'application_started':
+      case 'application_changed':
+        if (data?.id) {
+          state.activeApplication = {
+            id: data.id,
+            type: data.type || (data.id === INTERACTIVE_QUIZ_APP_ID ? 'quiz' : 'assistant'),
+            preview: Boolean(data.preview),
+            persistedId: data.persistedId || state.activeApplication?.persistedId || PERSONAL_ASSISTANT_APP_ID,
+            state: data.state || 'RUNNING',
+          };
+          if (data.id !== INTERACTIVE_QUIZ_APP_ID) {
+            state.quizLiveStatus = null;
+          }
+          renderAll();
+        }
+        break;
+      case 'application_stopped':
+        state.quizLiveStatus = null;
+        renderAll();
+        break;
+      case 'application_error':
+        state.diagnosticsManager.addLog('error', data.code || 'AppEngine', data.message || 'Erreur applicative.');
+        if (data.message && state.connectionState === 'connected') {
+          showToast('error', sanitizeLogText(data.message), 5000);
+        }
+        break;
+      case 'quiz_progress':
+        state.quizLiveStatus = {
+          questionIndex: data.questionIndex ?? 0,
+          totalQuestions: data.totalQuestions ?? state.quizSettings.questionCount,
+          score: data.score ?? 0,
+          completed: false,
+        };
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
+      case 'quiz_answer':
+        state.quizLiveStatus = {
+          questionIndex: data.questionIndex ?? 0,
+          totalQuestions: data.totalQuestions ?? state.quizSettings.questionCount,
+          score: data.score ?? 0,
+          lastCorrect: Boolean(data.correct),
+          completed: false,
+        };
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
+      case 'quiz_completed':
+        state.quizLiveStatus = {
+          questionIndex: (data.totalQuestions ?? 1) - 1,
+          totalQuestions: data.totalQuestions ?? state.quizSettings.questionCount,
+          score: data.score ?? 0,
+          percent: data.percent ?? 0,
+          completed: true,
+        };
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
     }
     configSync.notifyDeviceEvent(ev, data);
     voicePreview.notifyEvent(ev, data);
@@ -763,6 +871,32 @@ async function syncFromDevice({ isInitialLoad = false } = {}) {
     }
   } else {
     state.setupStatus = null;
+  }
+
+  if (state.capabilities?.supportsApplications) {
+    try {
+      const appResp = await serial.sendCommand('get_active_application', {}, { timeoutMs: 4000 });
+      if (state.connectionState !== 'connected') return;
+      if (appResp?.ok && appResp.data?.id) {
+        state.activeApplication = {
+          id: appResp.data.id,
+          type: appResp.data.type || 'assistant',
+          preview: Boolean(appResp.data.preview),
+          persistedId: appResp.data.persistedId || PERSONAL_ASSISTANT_APP_ID,
+          state: appResp.data.state || 'RUNNING',
+        };
+      }
+    } catch {
+      // Conservation de l'état par défaut (assistant personnel)
+    }
+  } else {
+    state.activeApplication = {
+      id: PERSONAL_ASSISTANT_APP_ID,
+      type: 'assistant',
+      preview: false,
+      persistedId: PERSONAL_ASSISTANT_APP_ID,
+      state: 'RUNNING',
+    };
   }
 
   checkFirmwareUpdateInBackground();
@@ -1279,7 +1413,158 @@ async function openFirmwareDialogLazy() {
   }
 }
 
+const appTransfer = createApplicationTransferManager({ serialClient: serial });
+
+async function loadQuizCatalog() {
+  try {
+    const resp = await fetch(runtimeConfig.quizDefinitionUrl, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const catalog = await resp.json();
+    state.quizCatalog = catalog;
+    state.quizSettings = normalizeQuizSettings(
+      {
+        ...catalog.defaultSettings,
+        language: locale || state.draftConfig.language || 'fr-CH',
+      },
+      catalog
+    );
+  } catch (err) {
+    state.diagnosticsManager.addLog('error', 'Apps', `Impossible de charger le catalogue Quiz : ${err.message}`);
+  }
+}
+
+function handleEditQuizField(item, anchor) {
+  if (!fieldEditor || !state.quizCatalog) return;
+  fieldEditor.open(item, {
+    state,
+    caps: state.capabilities,
+    anchor,
+    onCommit: (nextVal) => {
+      const next = { ...state.quizSettings };
+      if (item.field === 'topic') {
+        next.topic = String(nextVal);
+      } else if (item.field === 'questionCount') {
+        next.questionCount = Number.parseInt(nextVal, 10);
+      } else if (item.field === 'language') {
+        next.language = String(nextVal);
+      } else if (item.field === 'voiceEnabled') {
+        next.voiceEnabled = nextVal === true || nextVal === 'true';
+      } else if (item.field === 'randomOrder') {
+        next.randomOrder = nextVal === true || nextVal === 'true';
+      } else if (item.field === 'feedback') {
+        next.feedback = nextVal === 'final' ? 'final' : 'immediate';
+      }
+      state.quizSettings = normalizeQuizSettings(next, state.quizCatalog);
+      renderAll();
+    },
+  });
+}
+
+async function handleSendQuizApplication(mode) {
+  if (!state.capabilities?.supportsApplications) {
+    showToast('warning', 'Le firmware v0.5.0 est requis sur votre CoreS3 pour les applications.', 5000);
+    return;
+  }
+  if (!state.quizCatalog || state.appTransferInFlight) return;
+
+  const definition = buildQuizApplicationDefinition(state.quizSettings, state.quizCatalog);
+  state.appTransferInFlight = true;
+  state.appTransferProgress = { phase: 'begin', percent: 5 };
+  state.quizLiveStatus = null;
+  renderAll();
+
+  try {
+    const result = await appTransfer.sendApplication(definition, {
+      mode,
+      hardwareCapabilities: state.capabilities?.hardwareCapabilities || null,
+      onProgress: (p) => {
+        state.appTransferProgress = p;
+        if (applicationsView) applicationsView.render(state);
+      },
+    });
+    state.activeApplication = {
+      id: result.id || INTERACTIVE_QUIZ_APP_ID,
+      type: result.type || 'quiz',
+      preview: mode === 'preview',
+      persistedId: result.persistedId || (mode === 'activate' ? INTERACTIVE_QUIZ_APP_ID : state.activeApplication.persistedId),
+      state: result.state || (mode === 'preview' ? 'PREVIEW' : 'RUNNING'),
+    };
+    showToast(
+      'success',
+      mode === 'preview'
+        ? 'Quiz lancé en mode essai sur votre CoreS3.'
+        : 'Quiz activé et enregistré sur votre CoreS3.',
+      4000
+    );
+  } catch (err) {
+    showToast('error', err.message || 'Impossible de transférer le quiz vers le CoreS3.', 6000);
+  } finally {
+    state.appTransferInFlight = false;
+    state.appTransferProgress = null;
+    renderAll();
+  }
+}
+
+async function handleActivatePersonalAssistant() {
+  if (!state.capabilities?.supportsApplications || state.appTransferInFlight) return;
+  state.appTransferInFlight = true;
+  renderAll();
+  try {
+    const def = createPersonalAssistantDefinition();
+    const result = await appTransfer.sendApplication(def, {
+      mode: 'activate',
+      hardwareCapabilities: state.capabilities?.hardwareCapabilities || null,
+    });
+    state.activeApplication = {
+      id: result.id || PERSONAL_ASSISTANT_APP_ID,
+      type: 'assistant',
+      preview: false,
+      persistedId: PERSONAL_ASSISTANT_APP_ID,
+      state: 'RUNNING',
+    };
+    state.quizLiveStatus = null;
+    showToast('success', 'Assistant personnel activé sur votre CoreS3.', 3500);
+  } catch (err) {
+    showToast('error', err.message || 'Impossible de revenir à l’assistant personnel.', 5000);
+  } finally {
+    state.appTransferInFlight = false;
+    renderAll();
+  }
+}
+
+async function handleStopActiveApplication() {
+  if (!state.capabilities?.supportsApplications || state.appTransferInFlight) return;
+  state.appTransferInFlight = true;
+  renderAll();
+  try {
+    const res = await serial.sendCommand('stop_application', {}, { timeoutMs: 5000 });
+    if (res?.ok && res.data?.id) {
+      state.activeApplication = {
+        id: res.data.id,
+        type: res.data.type || 'assistant',
+        preview: Boolean(res.data.preview),
+        persistedId: res.data.persistedId || PERSONAL_ASSISTANT_APP_ID,
+        state: res.data.state || 'RUNNING',
+      };
+    }
+    state.quizLiveStatus = null;
+    showToast('info', 'Essai arrêté. Retour à l’application enregistrée.', 3500);
+  } catch (err) {
+    showToast('error', err.message || 'Impossible d’arrêter l’essai.', 5000);
+  } finally {
+    state.appTransferInFlight = false;
+    renderAll();
+  }
+}
+
 function bindGlobalEvents() {
+  document.getElementById('nav-applications')?.addEventListener('click', () => {
+    if (state.connectedView !== APP_VIEWS.APPLICATIONS) {
+      state.connectedView = APP_VIEWS.APPLICATIONS;
+      renderAll();
+    }
+  });
+
   document.getElementById('nav-assistant')?.addEventListener('click', () => {
     if (state.connectedView !== APP_VIEWS.STUDIO) {
       state.connectedView = APP_VIEWS.STUDIO;
@@ -1593,9 +1878,33 @@ async function init() {
     },
   });
 
+  applicationsView = createApplicationsView({
+    container: document.getElementById('view-applications'),
+    registry: applicationRegistry,
+    onConfigureAssistant: () => {
+      state.configuringAppId = null;
+      state.connectedView = APP_VIEWS.STUDIO;
+      renderAll();
+    },
+    onActivateAssistant: () => handleActivatePersonalAssistant(),
+    onOpenQuizConfig: () => {
+      state.configuringAppId = INTERACTIVE_QUIZ_APP_ID;
+      renderAll();
+    },
+    onBackToLibrary: () => {
+      state.configuringAppId = null;
+      renderAll();
+    },
+    onEditQuizField: (item, anchor) => handleEditQuizField(item, anchor),
+    onPreviewQuiz: () => handleSendQuizApplication('preview'),
+    onActivateQuiz: () => handleSendQuizApplication('activate'),
+    onStopApplication: () => handleStopActiveApplication(),
+    onOpenFirmwareUpdate: () => openFirmwareDialogLazy(),
+  });
+
   setInterface = installLanguageSwitch(locale, chooseLanguage);
   bindGlobalEvents();
-  await state.profilesManager.loadBuiltInProfiles();
+  await Promise.all([state.profilesManager.loadBuiltInProfiles(), loadQuizCatalog()]);
   renderAll();
   await autoConnect.start();
 }

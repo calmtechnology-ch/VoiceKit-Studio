@@ -608,6 +608,24 @@ bool VoiceController::testVoice(const String& text,
   return true;
 }
 
+bool VoiceController::isTtsAvailable() const {
+  if (!initialized_ || !isWifiConnected() || isReconnecting()) return false;
+  String effectiveProvider = getEffectiveProvider();
+  if (effectiveProvider.isEmpty() || !hasKeyForProvider(effectiveProvider)) return false;
+  return voice_.isReady();
+}
+
+bool VoiceController::speakText(const String& text) {
+  if (!isTtsAvailable()) return false;
+  String trimmed = text;
+  trimmed.trim();
+  if (trimmed.isEmpty()) return false;
+  if (isBusy()) {
+    triggerStop();
+  }
+  return voice_.say(trimmed);
+}
+
 bool VoiceController::testTone(String& outErrorCode, String& outErrorMessage) {
   // Indépendant des clés API, du Wi-Fi et de la session IA
   if (initialized_ && (isBusy() || isSpeaking())) {
@@ -849,6 +867,9 @@ void VoiceController::writeCapabilitiesJson(JsonObject obj) const {
   obj["supportsWifiScan"] = true;
   obj["supportsProviderTest"] = true;
   obj["supportsCredentialReset"] = true;
+  obj["supportsApplications"] = true;
+  obj["applicationEngineVersion"] = kApplicationEngineVersion;
+  obj["maxApplicationBytes"] = kMaxApplicationJsonBytes;
 
   JsonObject secrets = obj["secrets"].to<JsonObject>();
   secrets["wifiConfigured"] = wifiConfigured_;

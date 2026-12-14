@@ -142,6 +142,15 @@ export function createMockSerialInitScript() {
       const commands = [];
       let streamController = null;
       let portOpen = false;
+      let activeApp = {
+        id: spec.activeApplication?.id || 'personal-assistant',
+        type: spec.activeApplication?.type || 'assistant',
+        version: spec.activeApplication?.version || '1.0.0',
+        preview: Boolean(spec.activeApplication?.preview),
+        persistedId: spec.activeApplication?.persistedId || 'personal-assistant',
+        state: 'RUNNING',
+      };
+      let pendingTransfer = null;
       let openCount = 0;
       let closeCount = 0;
       let rxBuffer = '';
@@ -347,6 +356,92 @@ export function createMockSerialInitScript() {
               }, 40);
               return;
             }
+            case 'get_active_application':
+              sendOk(id, 'get_active_application', { ...activeApp });
+              return;
+            case 'get_applications':
+              sendOk(id, 'get_applications', {
+                engineVersion: 1,
+                schemaVersion: 1,
+                activeId: activeApp.id,
+                persistedId: activeApp.persistedId,
+                preview: activeApp.preview,
+                hardwareCapabilities: cfg.capabilities.hardwareCapabilities || ['display', 'touch', 'microphone', 'speaker', 'storage'],
+              });
+              return;
+            case 'preview_application':
+            case 'activate_application': {
+              const def = data?.definition || data;
+              const isPreview = cmd === 'preview_application';
+              activeApp = {
+                id: def?.id || 'personal-assistant',
+                type: def?.type || 'assistant',
+                version: def?.version || '1.0.0',
+                preview: isPreview,
+                persistedId: isPreview ? activeApp.persistedId : (def?.id || 'personal-assistant'),
+                state: isPreview ? 'PREVIEW' : 'RUNNING',
+              };
+              sendOk(id, cmd, { ...activeApp });
+              emitEvent('application_changed', { ...activeApp });
+              return;
+            }
+            case 'stop_application':
+              activeApp = {
+                id: activeApp.persistedId || 'personal-assistant',
+                type: activeApp.persistedId === 'interactive-quiz' ? 'quiz' : 'assistant',
+                version: '1.0.0',
+                preview: false,
+                persistedId: activeApp.persistedId || 'personal-assistant',
+                state: 'RUNNING',
+              };
+              sendOk(id, 'stop_application', { ...activeApp });
+              emitEvent('application_stopped', { id: activeApp.id });
+              emitEvent('application_changed', { ...activeApp });
+              return;
+            case 'app_transfer_begin':
+              pendingTransfer = {
+                transferId: data?.transferId,
+                mode: data?.mode || 'activate',
+                chunks: [],
+              };
+              sendOk(id, 'app_transfer_begin', { accepted: true, transferId: data?.transferId });
+              return;
+            case 'app_transfer_chunk':
+              if (pendingTransfer && pendingTransfer.transferId === data?.transferId) {
+                pendingTransfer.chunks.push(String(data?.chunk || ''));
+                sendOk(id, 'app_transfer_chunk', {
+                  transferId: data?.transferId,
+                  index: data?.index,
+                  receivedBytes: pendingTransfer.chunks.join('').length,
+                });
+              } else {
+                sendError(id, 'app_transfer_chunk', 'TRANSFER_NOT_FOUND', 'Transfer not found');
+              }
+              return;
+            case 'app_transfer_commit': {
+              if (!pendingTransfer || pendingTransfer.transferId !== data?.transferId) {
+                sendError(id, 'app_transfer_commit', 'TRANSFER_NOT_FOUND', 'Transfer not found');
+                return;
+              }
+              const parsed = JSON.parse(pendingTransfer.chunks.join(''));
+              const isPreview = pendingTransfer.mode === 'preview';
+              pendingTransfer = null;
+              activeApp = {
+                id: parsed.id,
+                type: parsed.type,
+                version: parsed.version,
+                preview: isPreview,
+                persistedId: isPreview ? activeApp.persistedId : parsed.id,
+                state: isPreview ? 'PREVIEW' : 'RUNNING',
+              };
+              sendOk(id, 'app_transfer_commit', { committed: true, ...activeApp });
+              emitEvent('application_changed', { ...activeApp });
+              return;
+            }
+            case 'app_transfer_abort':
+              pendingTransfer = null;
+              sendOk(id, 'app_transfer_abort', { aborted: true });
+              return;
             default:
               sendOk(id, cmd, {});
           }

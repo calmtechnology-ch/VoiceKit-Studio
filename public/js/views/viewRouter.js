@@ -11,11 +11,12 @@
 
 import { compareVersions } from '../firmware/firmwareCatalog.js';
 
-export const APP_VERSION = '0.6.1';
+export const APP_VERSION = '0.7.0';
 
 export const APP_VIEWS = Object.freeze({
   HOME: 'accueil',
   CONFIG: 'configuration',
+  APPLICATIONS: 'applications',
   STUDIO: 'studio',
   DEVICE: 'cores3',
 });
@@ -259,9 +260,13 @@ export function resolveAppView(state = {}) {
     };
   }
 
-  // Vue choisie par l'utilisateur connecté et configuré : Mon assistant (par défaut) ou Mon CoreS3
+  // Vue choisie par l'utilisateur connecté et configuré : Applications, Mon assistant (par défaut) ou Mon CoreS3
   const targetConnectedView =
-    state.connectedView === APP_VIEWS.DEVICE ? APP_VIEWS.DEVICE : APP_VIEWS.STUDIO;
+    state.connectedView === APP_VIEWS.DEVICE
+      ? APP_VIEWS.DEVICE
+      : state.connectedView === APP_VIEWS.APPLICATIONS
+      ? APP_VIEWS.APPLICATIONS
+      : APP_VIEWS.STUDIO;
 
   // CAS E : VoiceKit configuré mais problème réseau ou session temporaire
   const ds = state.deviceStatus;

@@ -12,6 +12,9 @@ constexpr size_t kMaxShortFieldLength = 64;
 constexpr size_t kMaxRoleLength = 128;
 constexpr size_t kMaxAccentLength = 64;
 constexpr size_t kMaxNvsConfigBytes = 3500;
+constexpr size_t kMaxApplicationJsonBytes = 32768;
+constexpr size_t kMaxQuizQuestions = 50;
+constexpr uint32_t kAppTransferTimeoutMs = 10000;
 
 constexpr uint32_t kReconnectTimeoutMs = 15000;
 constexpr uint32_t kDiagnosticsPushIntervalMs = 2500;

@@ -49,6 +49,8 @@ class VoiceController {
 
   // Actions vocales réelles
   bool testVoice(const String& text, String& outErrorCode, String& outErrorMessage);
+  bool speakText(const String& text);
+  bool isTtsAvailable() const;
   bool testTone(String& outErrorCode, String& outErrorMessage);
   bool startCapture(String& outErrorCode, String& outErrorMessage);
   bool finishCapture(String& outErrorCode, String& outErrorMessage);

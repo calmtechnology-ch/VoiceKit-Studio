@@ -12,6 +12,9 @@ void Diagnostics::begin() {
   updateUsAccum_ = 0;
   updateSampleCount_ = 0;
   avgUpdateUs_ = 0;
+  loopUsAccum_ = 0;
+  loopSampleCount_ = 0;
+  avgLoopUs_ = 0;
   errorCount_ = 0;
   lastError_ = "";
   lastLatencyMs_ = -1;
@@ -26,6 +29,18 @@ void Diagnostics::recordVoiceUpdateDurationUs(uint32_t durationUs) {
     updateSampleCount_ = 0;
   } else if (avgUpdateUs_ == 0) {
     avgUpdateUs_ = static_cast<uint32_t>(updateUsAccum_ / updateSampleCount_);
+  }
+}
+
+void Diagnostics::recordMainLoopDurationUs(uint32_t durationUs) {
+  loopUsAccum_ += durationUs;
+  loopSampleCount_++;
+  if (loopSampleCount_ >= 128) {
+    avgLoopUs_ = static_cast<uint32_t>(loopUsAccum_ / loopSampleCount_);
+    loopUsAccum_ = 0;
+    loopSampleCount_ = 0;
+  } else if (avgLoopUs_ == 0) {
+    avgLoopUs_ = static_cast<uint32_t>(loopUsAccum_ / loopSampleCount_);
   }
 }
 
@@ -47,6 +62,13 @@ uint32_t Diagnostics::getAvgVoiceUpdateUs() const {
   return avgUpdateUs_;
 }
 
+uint32_t Diagnostics::getAvgMainLoopUs() const {
+  if (loopSampleCount_ > 0 && avgLoopUs_ == 0) {
+    return static_cast<uint32_t>(loopUsAccum_ / loopSampleCount_);
+  }
+  return avgLoopUs_;
+}
+
 void Diagnostics::writeToJson(JsonObject obj, const VoiceRuntimeSnapshot& snap) const {
   obj["studioVersion"] = kFirmwareVersion;
   obj["voiceKitVersion"] = kVoiceKitExpectedVersion;
@@ -65,6 +87,7 @@ void Diagnostics::writeToJson(JsonObject obj, const VoiceRuntimeSnapshot& snap) 
   obj["freePsramBytes"] = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   obj["taskCount"] = static_cast<uint32_t>(uxTaskGetNumberOfTasks());
   obj["avgVoiceUpdateUs"] = getAvgVoiceUpdateUs();
+  obj["avgMainLoopUs"] = getAvgMainLoopUs();
   obj["reconnectCount"] = snap.reconnectCount;
   obj["errorCount"] = errorCount_;
   obj["lastError"] = lastError_;

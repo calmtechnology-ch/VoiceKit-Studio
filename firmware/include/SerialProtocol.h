@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <functional>
 #include "AppConfig.h"
+#include "ApplicationManager.h"
 #include "ConfigManager.h"
 #include "CredentialsManager.h"
 #include "Diagnostics.h"
@@ -18,7 +19,8 @@ class SerialProtocol {
              VoiceController* voiceController,
              Diagnostics* diagnostics,
              CredentialsManager* credentialsManager = nullptr,
-             SetupManager* setupManager = nullptr);
+             SetupManager* setupManager = nullptr,
+             ApplicationManager* appManager = nullptr);
 
   void poll();
   bool useEnglishDisplay() const {
@@ -38,6 +40,7 @@ class SerialProtocol {
   Diagnostics* diagnostics_ = nullptr;
   CredentialsManager* credentialsManager_ = nullptr;
   SetupManager* setupManager_ = nullptr;
+  ApplicationManager* appManager_ = nullptr;
 
   int8_t displayOverride_ = -1;  // Temporary UI choice before provisioning completes.
   String rxBuffer_;

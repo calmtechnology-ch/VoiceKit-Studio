@@ -22,12 +22,14 @@ void SerialProtocol::begin(ConfigManager* configManager,
                            VoiceController* voiceController,
                            Diagnostics* diagnostics,
                            CredentialsManager* credentialsManager,
-                           SetupManager* setupManager) {
+                           SetupManager* setupManager,
+                           ApplicationManager* appManager) {
   configManager_ = configManager;
   voiceController_ = voiceController;
   diagnostics_ = diagnostics;
   credentialsManager_ = credentialsManager;
   setupManager_ = setupManager;
+  appManager_ = appManager;
   rxBuffer_.reserve(512);
   discardUntilNewline_ = false;
 }
@@ -141,6 +143,7 @@ void SerialProtocol::processLine(const String& line) {
   // STOP : priorité immédiate
   if (strcmp(cmd, "stop") == 0) {
     voiceController_->triggerStop();
+    if (appManager_) appManager_->handleStop();
     sendOk(id, "stop", [](JsonObject d) { d["stopped"] = true; });
     return;
   }
@@ -155,6 +158,8 @@ void SerialProtocol::processLine(const String& line) {
       d["deviceId"] = buildDeviceId();
       d["protocolVersion"] = kProtocolVersion;
       d["schemaVersion"] = kConfigSchemaVersion;
+      d["applicationEngineVersion"] = kApplicationEngineVersion;
+      d["activeAppId"] = appManager_ ? appManager_->activeAppId() : "personal-assistant";
       d["hasSaved"] = configManager_->hasSavedConfig();
       d["setupRequired"] = setupManager_ ? setupManager_->isSetupRequired() : false;
     });
@@ -165,6 +170,10 @@ void SerialProtocol::processLine(const String& line) {
     sendOk(id, "get_capabilities", [this](JsonObject d) {
       voiceController_->writeCapabilitiesJson(d);
       d["supportsDisplayLanguage"] = true;
+      if (appManager_) {
+        JsonArray hwCaps = d["hardwareCapabilities"].to<JsonArray>();
+        appManager_->hardwareCapabilities().writeToJson(hwCaps);
+      }
     });
     return;
   }
@@ -413,6 +422,9 @@ void SerialProtocol::processLine(const String& line) {
   if (strcmp(cmd, "get_diagnostics") == 0) {
     sendOk(id, "get_diagnostics", [this](JsonObject d) {
       diagnostics_->writeToJson(d, voiceController_->buildRuntimeSnapshot());
+      if (appManager_) {
+        appManager_->writeDiagnosticsJson(d);
+      }
     });
     return;
   }
@@ -631,6 +643,212 @@ void SerialProtocol::processLine(const String& line) {
     sendOk(id, "restart_device", [](JsonObject d) {
       d["restarting"] = true;
     });
+    return;
+  }
+
+  // =========================================================================
+  // Commandes Moteur d'applications (Firmware v0.5.0 / Studio v0.7.0)
+  // =========================================================================
+
+  if (strcmp(cmd, "get_applications") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeApplicationsJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "get_active_application") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeActiveApplicationJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "get_application_status") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeApplicationStatusJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "get_application_config") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeApplicationConfigJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "validate_application") == 0 ||
+      strcmp(cmd, "preview_application") == 0 ||
+      strcmp(cmd, "activate_application") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    String rawJson;
+    if (req["data"].is<JsonObjectConst>()) {
+      if (req["data"]["definition"].is<JsonObjectConst>()) {
+        serializeJson(req["data"]["definition"], rawJson);
+      } else if (req["data"]["rawJson"].is<const char*>()) {
+        rawJson = req["data"]["rawJson"].as<const char*>();
+      } else if (req["data"]["id"].is<const char*>() && req["data"]["type"].is<const char*>()) {
+        serializeJson(req["data"], rawJson);
+      }
+    }
+
+    String errCode, errMsg;
+    if (strcmp(cmd, "validate_application") == 0) {
+      ValidatedAppMeta meta;
+      if (!appManager_->validateApplication(rawJson, meta, errCode, errMsg)) {
+        sendError(id, cmd, errCode.c_str(), errMsg);
+        return;
+      }
+      sendOk(id, cmd, [&meta](JsonObject d) {
+        d["valid"] = true;
+        d["id"] = meta.id;
+        d["type"] = meta.type;
+        d["version"] = meta.version;
+        d["bytes"] = meta.byteSize;
+        d["questionCount"] = meta.questionCount;
+      });
+      return;
+    }
+
+    bool ok = (strcmp(cmd, "preview_application") == 0)
+                  ? appManager_->previewApplication(rawJson, errCode, errMsg)
+                  : appManager_->activateApplication(rawJson, errCode, errMsg);
+    if (!ok) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeActiveApplicationJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "stop_application") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    String errCode, errMsg;
+    if (!appManager_->stopApplication(errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeActiveApplicationJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "restore_application") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    String errCode, errMsg;
+    if (!appManager_->restoreApplication(errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [this](JsonObject d) { appManager_->writeActiveApplicationJson(d); });
+    return;
+  }
+
+  if (strcmp(cmd, "app_transfer_begin") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>()) {
+      sendError(id, cmd, "INVALID_ARGS", "Objet data manquant.");
+      return;
+    }
+    JsonObjectConst d = req["data"].as<JsonObjectConst>();
+    String transferId = d["transferId"] | "";
+    String mode = d["mode"] | "activate";
+    size_t totalBytes = d["totalBytes"] | 0;
+    uint16_t totalChunks = d["totalChunks"] | 0;
+    String crc = d["crc32"] | "";
+
+    String errCode, errMsg;
+    if (!appManager_->transferBegin(transferId, mode, totalBytes, totalChunks, crc, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [transferId, totalBytes, totalChunks](JsonObject out) {
+      out["accepted"] = true;
+      out["transferId"] = transferId;
+      out["totalBytes"] = totalBytes;
+      out["totalChunks"] = totalChunks;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "app_transfer_chunk") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>()) {
+      sendError(id, cmd, "INVALID_ARGS", "Objet data manquant.");
+      return;
+    }
+    JsonObjectConst d = req["data"].as<JsonObjectConst>();
+    String transferId = d["transferId"] | "";
+    uint16_t index = d["index"] | 0;
+    String chunkData = d["chunk"] | "";
+
+    size_t receivedBytes = 0;
+    String errCode, errMsg;
+    if (!appManager_->transferChunk(transferId, index, chunkData, receivedBytes, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [transferId, index, receivedBytes](JsonObject out) {
+      out["transferId"] = transferId;
+      out["index"] = index;
+      out["receivedBytes"] = receivedBytes;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "app_transfer_commit") == 0) {
+    if (!appManager_) {
+      sendError(id, cmd, "UNSUPPORTED", "Moteur d'applications indisponible.");
+      return;
+    }
+    String transferId = req["data"]["transferId"] | "";
+    ValidatedAppMeta meta;
+    String mode, errCode, errMsg;
+    if (!appManager_->transferCommit(transferId, meta, mode, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [this, &meta, mode](JsonObject out) {
+      out["committed"] = true;
+      out["mode"] = mode;
+      out["id"] = meta.id;
+      out["type"] = meta.type;
+      out["version"] = meta.version;
+      out["questionCount"] = meta.questionCount;
+      appManager_->writeActiveApplicationJson(out);
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "app_transfer_abort") == 0) {
+    if (appManager_) {
+      String transferId = req["data"]["transferId"] | "";
+      appManager_->transferAbort(transferId);
+    }
+    sendOk(id, cmd, [](JsonObject out) { out["aborted"] = true; });
     return;
   }
 

@@ -94,8 +94,8 @@ Une fois la configuration enregistrée sur votre CoreS3, **vous pouvez débranch
 
 | Composant | Version stable |
 | --- | --- |
-| **VoiceKit Studio** | `v0.6.1` |
-| **Firmware CoreS3** | `v0.4.1` |
+| **VoiceKit Studio** | `v0.7.0` (branche `develop/v0.7.0`, version stable `v0.6.1`) |
+| **Firmware CoreS3** | `v0.5.0` (Application Engine ; `v0.4.1` reste compatible pour l'Assistant personnel) |
 | **Bibliothèque VoiceKit** | `v0.6.7.2` |
 | **Matériel** | M5Stack CoreS3 (ESP32-S3) |
 | **Langues** | English / Français |
@@ -209,11 +209,18 @@ Si votre CoreS3 ne répond plus ou nécessite une récupération manuelle, passe
 - [docs/FIRST_SETUP.md](docs/FIRST_SETUP.md) — Guide de première utilisation et reconnexion USB intelligente
 - [docs/WEB_SECURITY.md](docs/WEB_SECURITY.md) & [docs/CREDENTIALS_SECURITY.md](docs/CREDENTIALS_SECURITY.md) — Confidentialité, CSP et limites de sécurité
 - [docs/CONFIG_SYNCHRONIZATION.md](docs/CONFIG_SYNCHRONIZATION.md) — Synchronisation de la configuration PC ↔ CoreS3
-- [docs/QUICK_TEST_V060.md](docs/QUICK_TEST_V060.md) — Liste de vérification matérielle rapide
+- [docs/CREATE_YOUR_FIRST_APPLICATION.md](docs/CREATE_YOUR_FIRST_APPLICATION.md) — Créer ou personnaliser un Quiz en JSON sans programmer
+- [docs/QUICK_TEST_V070.md](docs/QUICK_TEST_V070.md) — Liste de vérification matérielle rapide (v0.7.0)
+- [docs/QUICK_TEST_V060.md](docs/QUICK_TEST_V060.md) — Liste de vérification matérielle rapide (v0.6.0)
 
 ### Référence technique
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture unifiée (Web Edition, Local Edition et firmware)
+- [docs/APPLICATION_ENGINE.md](docs/APPLICATION_ENGINE.md) — Architecture du moteur d'applications embarqué (v0.7.0 / Firmware v0.5.0)
+- [docs/APPLICATION_SCHEMA.md](docs/APPLICATION_SCHEMA.md) — Schéma JSON déclaratif versionné des applications
+- [docs/APPLICATION_PROTOCOL.md](docs/APPLICATION_PROTOCOL.md) — Protocole USB NDJSON applicatif et transfert fragmenté
+- [docs/APPLICATION_ENGINE_ANALYSIS.md](docs/APPLICATION_ENGINE_ANALYSIS.md) — Analyse technique préalable
+- [docs/V070_IMPLEMENTATION_REPORT.md](docs/V070_IMPLEMENTATION_REPORT.md) — Rapport d'implémentation v0.7.0
 - [docs/PROTOCOL.md](docs/PROTOCOL.md) — Protocole série USB NDJSON v1
 - [docs/GENERIC_FIRMWARE.md](docs/GENERIC_FIRMWARE.md) & [docs/WEB_FLASHER.md](docs/WEB_FLASHER.md) — Firmware générique et flasheur navigateur
 - [docs/WEB_DEPLOYMENT.md](docs/WEB_DEPLOYMENT.md) — Génération statique, vérification et publication GitHub Pages

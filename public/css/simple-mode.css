@@ -2927,3 +2927,206 @@ body :focus-visible,
   .vk-header { grid-template-columns: minmax(0, 1fr); }
   .vk-header .vk-header-right { grid-column: 1; justify-content: space-between; }
 }
+
+
+/* ============================================================================
+ * VoiceKit Studio v0.7.0 — Applications Library & Interactive Quiz
+ * ============================================================================ */
+
+.vk-apps-layout {
+  max-width: 960px;
+  margin: 24px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.vk-apps-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vk-apps-title {
+  margin: 0;
+  font-size: clamp(24px, 2.4vw, 30px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f3f8f9;
+}
+
+.vk-apps-subtitle {
+  margin: 0;
+  color: var(--vk-text-soft);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.vk-apps-compat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: rgba(254, 215, 133, 0.08);
+  border: 1px solid rgba(254, 215, 133, 0.35);
+}
+
+.vk-apps-compat-text {
+  margin: 0;
+  flex: 1 1 380px;
+  color: #fef3c7;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.vk-apps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+}
+
+.vk-app-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--vk-glass);
+  border: 1px solid var(--vk-glass-border);
+  transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+}
+
+.vk-app-card:hover {
+  border-color: rgba(225, 255, 103, 0.35);
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.vk-app-card.is-active {
+  border-color: rgba(225, 255, 103, 0.65);
+  box-shadow: 0 0 0 1px rgba(225, 255, 103, 0.22);
+}
+
+.vk-app-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vk-app-icon-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(225, 255, 103, 0.12);
+  border: 1px solid rgba(225, 255, 103, 0.28);
+  color: var(--vk-lime);
+}
+
+.vk-app-icon-svg {
+  width: 28px;
+  height: 28px;
+}
+
+.vk-app-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vk-ink-dark);
+  background: var(--vk-lime);
+}
+
+.vk-app-badge.is-preview {
+  color: #1f2937;
+  background: var(--vk-warn);
+}
+
+.vk-app-card-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #f3f8f9;
+}
+
+.vk-app-card-desc {
+  margin: 0;
+  color: var(--vk-text-soft);
+  font-size: 14.5px;
+  line-height: 1.55;
+  flex: 1;
+}
+
+.vk-app-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.vk-quiz-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vk-quiz-sentence-panel {
+  padding: 28px;
+  border-radius: 22px;
+  background: var(--vk-glass);
+  border: 1px solid var(--vk-glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.vk-quiz-sentence {
+  font-size: clamp(19px, 2vw, 24px);
+  line-height: 1.85;
+}
+
+.vk-quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vk-quiz-transfer-status {
+  margin: 0;
+  color: var(--vk-lime);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.vk-quiz-live-card {
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(225, 255, 103, 0.07);
+  border: 1px solid rgba(225, 255, 103, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vk-quiz-live-title {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vk-lime);
+}
+
+.vk-quiz-live-text {
+  margin: 0;
+  font-size: 15px;
+  color: #f3f8f9;
+}

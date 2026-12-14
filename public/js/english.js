@@ -1,5 +1,10 @@
 // @ marks an interpolated value. Keep the order and spacing of sentence fragments.
 export const english = {
+  "Applications": "Applications",
+  "Assistant personnel activé sur votre CoreS3.": "Personal Assistant activated on your CoreS3.",
+  "Quiz lancé en mode essai sur votre CoreS3.": "Quiz started in preview mode on your CoreS3.",
+  "Quiz activé et enregistré sur votre CoreS3.": "Quiz activated and saved on your CoreS3.",
+  "Essai arrêté. Retour à l’application enregistrée.": "Preview stopped. Returned to saved application.",
   "Le Wi-Fi est actuellement hors ligne.": "Wi-Fi is offline.",
   "La réception est active.": "Signal detected.",
   "La réception est excellente.": "Excellent signal.",

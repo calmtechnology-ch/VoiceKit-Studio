@@ -85,6 +85,7 @@ export function verifyWebDistribution({
     'js/app.js',
     'js/platform/resourceResolver.js',
     'js/platform/browserCapabilities.js',
+    'apps/interactive-quiz.json',
     'data/profiles.json',
     'data/firmware-catalog.json',
     'data/version.json',

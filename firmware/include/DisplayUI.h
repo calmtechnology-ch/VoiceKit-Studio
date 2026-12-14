@@ -58,6 +58,7 @@ class DisplayUI {
              std::function<void()> onSetupButton = nullptr);
   void update(const DisplayViewModel& vm);
   void pollTouch();
+  void invalidate() { renderedOnce_ = false; }
 
   static const char* displayStateToCode(DisplayState state);
   static const char* displayStateToFrench(DisplayState state);
