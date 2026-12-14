@@ -1,3 +1,3 @@
 pio run -d firmware -t upload
 
- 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
+ [Clé OpenAI révoquée et retirée]
