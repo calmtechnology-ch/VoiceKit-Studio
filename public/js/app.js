@@ -152,11 +152,30 @@ let voiceActionInFlight = false;
 let locale = readLocale();
 let setInterface;
 
+function syncSetupDisplay() {
+  if (!locale || state.connectionState !== 'connected' || !state.capabilities) return;
+  const language = locale.slice(0, 2);
+  if (!state.capabilities.supportsDisplayLanguage) {
+    if (language === 'en') showToast('warning', 'The CoreS3 screen needs VoiceKit Studio firmware 0.4.1 or later for English.', 8000);
+    return;
+  }
+  if (resolveAppView(state).view !== APP_VIEWS.CONFIG) return;
+  serial.sendCommand('set_display_language', { language }).then(response => {
+    if (!response?.ok || response.data?.language !== language) throw new Error('Display language');
+  }).catch(() => {
+    if (state.connectionState === 'connected' && locale?.startsWith(language)) {
+      showToast('warning', language === 'en' ? 'Could not change the CoreS3 screen language.'
+        : 'Impossible de changer la langue de l’écran du CoreS3.', 5000);
+    }
+  });
+}
+
 function chooseLanguage(lang, exactLocale) {
   if (state.flashingActive) return;
   const current = state.draftConfig.language;
   locale = exactLocale || (current?.startsWith(lang + '-') ? current : lang === 'en' ? 'en-US' : 'fr-CH');
   setInterface(locale);
+  syncSetupDisplay();
   // During setup the final save carries the language. Never send an incomplete draft.
   if (state.connectionState === 'connected' && state.deviceLoadState === 'ready'
       && [APP_VIEWS.STUDIO, APP_VIEWS.DEVICE].includes(resolveAppView(state).view)) {
@@ -829,6 +848,7 @@ async function syncFromDevice({ isInitialLoad = false } = {}) {
     locale = remoteActive.language;
     setInterface(locale, false);
   }
+  if (isInitialLoad || setupRequired || state.setupJustCompleted) syncSetupDisplay();
   if (!setupRequired && !state.setupJustCompleted) applyLanguage();
   renderAll();
 }

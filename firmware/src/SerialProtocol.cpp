@@ -164,7 +164,21 @@ void SerialProtocol::processLine(const String& line) {
   if (strcmp(cmd, "get_capabilities") == 0) {
     sendOk(id, "get_capabilities", [this](JsonObject d) {
       voiceController_->writeCapabilitiesJson(d);
+      d["supportsDisplayLanguage"] = true;
     });
+    return;
+  }
+
+  // Allow translating setup and USB consent screens before credentials exist.
+  // This command neither authorizes an action nor writes to NVS.
+  if (strcmp(cmd, "set_display_language") == 0) {
+    const char* lang = req["data"]["language"] | "";
+    if (strcmp(lang, "en") != 0 && strcmp(lang, "fr") != 0) {
+      sendError(id, cmd, "INVALID_LANGUAGE", "Expected en or fr.");
+      return;
+    }
+    displayOverride_ = strcmp(lang, "en") == 0 ? 1 : 0;
+    sendOk(id, cmd, [this](JsonObject d) { d["language"] = useEnglishDisplay() ? "en" : "fr"; });
     return;
   }
 
@@ -222,6 +236,7 @@ void SerialProtocol::processLine(const String& line) {
     }
 
     configManager_->setActiveConfig(voiceController_->getActiveConfig());
+    displayOverride_ = -1;
     sendOk(id, "apply_config", [this, asyncReconnect, promptNeedsReboot](JsonObject d) {
       d["accepted"] = true;
       d["async"] = asyncReconnect;
@@ -277,6 +292,7 @@ void SerialProtocol::processLine(const String& line) {
       return;
     }
 
+    displayOverride_ = -1;
     sendOk(id, "save_config", [this, writtenBytes, asyncReconnect, promptNeedsReboot](JsonObject d) {
       d["persisted"] = true;
       d["bytes"] = writtenBytes;
@@ -313,6 +329,7 @@ void SerialProtocol::processLine(const String& line) {
       return;
     }
 
+    displayOverride_ = -1;
     sendOk(id, "restore_config", [this, asyncReconnect](JsonObject d) {
       d["restored"] = true;
       d["async"] = asyncReconnect;
@@ -422,6 +439,7 @@ void SerialProtocol::processLine(const String& line) {
                                   errCode,
                                   errMsg);
 
+    displayOverride_ = -1;
     sendOk(id, "reset_defaults", [this, persist, asyncReconnect](JsonObject d) {
       d["persisted"] = persist;
       d["async"] = asyncReconnect;

@@ -21,6 +21,10 @@ class SerialProtocol {
              SetupManager* setupManager = nullptr);
 
   void poll();
+  bool useEnglishDisplay() const {
+    return displayOverride_ < 0 ? configManager_->getActiveConfig().language.startsWith("en-")
+                                : displayOverride_ == 1;
+  }
   void emitEvent(const char* eventName, std::function<void(JsonObject)> fillData);
 
  private:
@@ -35,6 +39,7 @@ class SerialProtocol {
   CredentialsManager* credentialsManager_ = nullptr;
   SetupManager* setupManager_ = nullptr;
 
+  int8_t displayOverride_ = -1;  // Temporary UI choice before provisioning completes.
   String rxBuffer_;
   bool discardUntilNewline_ = false;
 };

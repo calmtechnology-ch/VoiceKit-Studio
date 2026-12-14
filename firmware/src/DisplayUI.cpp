@@ -45,6 +45,65 @@ uint16_t stateColor(DisplayState state) {
   }
 }
 
+const char* englishStatus(DisplayState state) {
+  switch (state) {
+    case DisplayState::BOOTING: return "STARTING";
+    case DisplayState::WIFI_CONNECTING:
+    case DisplayState::AI_CONNECTING: return "CONNECTING";
+    case DisplayState::READY: return "READY";
+    case DisplayState::LISTENING: return "LISTENING";
+    case DisplayState::PROCESSING: return "PROCESSING";
+    case DisplayState::SPEAKING: return "SPEAKING";
+    case DisplayState::ERROR: return "ERROR";
+    default: return "OFFLINE";
+  }
+}
+
+const char* englishHint(DisplayState state) {
+  switch (state) {
+    case DisplayState::BOOTING: return "Starting your assistant...";
+    case DisplayState::WIFI_CONNECTING: return "Connecting to Wi-Fi...";
+    case DisplayState::AI_CONNECTING: return "Connecting to your assistant...";
+    case DisplayState::READY: return "Tap TALK to start";
+    case DisplayState::LISTENING: return "Speak, then tap FINISH";
+    case DisplayState::PROCESSING: return "Preparing your answer...";
+    case DisplayState::SPEAKING: return "Your assistant is speaking";
+    case DisplayState::ERROR: return "An error occurred";
+    default: return "Assistant offline";
+  }
+}
+
+// VoiceController also supplies transient messages that override state hints.
+// Keep the raw diagnostic text on the serial channel.
+String englishInfo(const DisplayViewModel& vm) {
+  const String& msg = vm.infoLine;
+  if (msg == "Aucune parole detectee") return "No speech detected";
+  if (msg == "Traitement en cours...") return "Processing...";
+  if (msg.startsWith("Voix ")) return String("Voice ready: ") + vm.voice;
+  if (msg.startsWith("Erreur profil")) return "Voice profile error";
+  if (msg.startsWith("Erreur :")) return "Voice service error";
+  if (msg == "Wi-Fi non configure") return "Wi-Fi not configured";
+  if (msg == "Cle API manquante") return "API key missing";
+  if (msg == "Connexion en cours...") return "Connecting...";
+  if (msg == "Erreur init VoiceKit") return "VoiceKit startup failed";
+  if (msg == "Timeout reconnexion IA") return "AI reconnection timed out";
+  if (msg.startsWith("Bascule vers ")) return "Switching provider...";
+  if (msg.startsWith("Mise a jour voix ")) return "Updating voice...";
+  if (msg == "Lecture en cours...") return "Playing...";
+  if (msg == "Test sonore haut-parleur") return "Speaker test";
+  if (msg == "Lecture interrompue") return "Playback stopped";
+  if (msg == "Wi-Fi hors ligne") return "Wi-Fi offline";
+  return englishHint(vm.state);
+}
+
+String englishConsent(const String& reason) {
+  if (reason == "Effacement des identifiants") return "Delete all credentials?";
+  if (reason == "Suppression d'une cle API") return "Delete the API key?";
+  if (reason.startsWith("Enregistrement de la cle API")) return "Save the API key?";
+  if (reason == "Enregistrement du reseau Wi-Fi") return "Save the Wi-Fi network?";
+  return "Confirm USB settings change";
+}
+
 const char* defaultInfoForState(DisplayState state) {
   switch (state) {
     case DisplayState::READY:           return "Touchez PARLER pour dialoguer";
@@ -95,25 +154,25 @@ const char* DisplayUI::displayStateToFrench(DisplayState state) {
 ContextualButtonSpec DisplayUI::resolveContextualButton(const DisplayViewModel& vm) {
   switch (vm.state) {
     case DisplayState::READY:
-      return {"PARLER", kColorGreen, true, MainButtonAction::START_CAPTURE};
+      return {vm.english ? "TALK" : "PARLER", kColorGreen, true, MainButtonAction::START_CAPTURE};
     case DisplayState::LISTENING:
-      return {"TERMINER", kColorPrimary, true, MainButtonAction::FINISH_CAPTURE};
+      return {vm.english ? "FINISH" : "TERMINER", kColorPrimary, true, MainButtonAction::FINISH_CAPTURE};
     case DisplayState::PROCESSING:
-      return {"ANNULER", kColorOrange, true, MainButtonAction::INTERRUPT_STOP};
+      return {vm.english ? "CANCEL" : "ANNULER", kColorOrange, true, MainButtonAction::INTERRUPT_STOP};
     case DisplayState::SPEAKING:
       return {"STOP", kColorRed, true, MainButtonAction::INTERRUPT_STOP};
     case DisplayState::BOOTING:
     case DisplayState::WIFI_CONNECTING:
     case DisplayState::AI_CONNECTING:
-      return {"CONNEXION...", kColorDisabled, false, MainButtonAction::NONE};
+      return {vm.english ? "CONNECTING..." : "CONNEXION...", kColorDisabled, false, MainButtonAction::NONE};
     case DisplayState::ERROR:
       if (vm.canRecoverError) {
-        return {"REESSAYER", kColorOrange, true, MainButtonAction::RECOVER_ERROR};
+        return {vm.english ? "RETRY" : "REESSAYER", kColorOrange, true, MainButtonAction::RECOVER_ERROR};
       }
-      return {"INDISPONIBLE", kColorDisabled, false, MainButtonAction::NONE};
+      return {vm.english ? "UNAVAILABLE" : "INDISPONIBLE", kColorDisabled, false, MainButtonAction::NONE};
     case DisplayState::OFFLINE:
     default:
-      return {"INDISPONIBLE", kColorDisabled, false, MainButtonAction::NONE};
+      return {vm.english ? "UNAVAILABLE" : "INDISPONIBLE", kColorDisabled, false, MainButtonAction::NONE};
   }
 }
 
@@ -134,7 +193,8 @@ void DisplayUI::begin(std::function<void()> onMainButton,
 
 bool DisplayUI::hasChanged(const DisplayViewModel& vm) const {
   if (!renderedOnce_) return true;
-  return vm.assistantName != lastVm_.assistantName ||
+  return vm.english != lastVm_.english ||
+         vm.assistantName != lastVm_.assistantName ||
          vm.provider != lastVm_.provider ||
          vm.voice != lastVm_.voice ||
          vm.volume != lastVm_.volume ||
@@ -174,65 +234,68 @@ void DisplayUI::renderSetupScreen(const DisplayViewModel& vm) {
   M5.Display.fillRoundRect(12, 52, 296, 100, 10, kColorCard);
   M5.Display.drawRoundRect(12, 52, 296, 100, 10, kColorBorder);
 
-  const char* title = "Bienvenue !";
-  String line1 = "Connecte-moi a VoiceKit Studio";
-  String line2 = "pour commencer.";
-  const char* btnLabel = "Configuration USB";
+  const char* title = vm.english ? "Welcome!" : "Bienvenue !";
+  String line1 = vm.english ? "Connect to VoiceKit Studio" : "Connecte-moi a VoiceKit Studio";
+  String line2 = vm.english ? "to get started." : "pour commencer.";
+  const char* btnLabel = vm.english ? "USB setup" : "Configuration USB";
   uint16_t btnColor = kColorTurquoise;
   bool btnEnabled = true;
 
   switch (vm.setupState) {
     case SetupUiState::WAITING_PC:
-      title = "Pret pour le PC";
-      line1 = "Ouvre VoiceKit Studio sur ton PC";
-      line2 = "pour configurer ton assistant.";
-      btnLabel = "Configuration USB active";
+      title = vm.english ? "Ready for setup" : "Pret pour le PC";
+      line1 = vm.english ? "Open VoiceKit Studio on your computer" : "Ouvre VoiceKit Studio sur ton PC";
+      line2 = vm.english ? "to set up your assistant." : "pour configurer ton assistant.";
+      btnLabel = vm.english ? "USB setup active" : "Configuration USB active";
       btnColor = kColorGreen;
       break;
     case SetupUiState::AUTHORIZING:
-      title = "Autorisation USB";
-      line1 = vm.authReason.isEmpty() ? "Confirmation requise sur CoreS3" : vm.authReason;
-      line2 = "Touche le bouton pour confirmer.";
-      btnLabel = "AUTORISER";
+      title = vm.english ? "USB permission" : "Autorisation USB";
+      line1 = vm.english ? englishConsent(vm.authReason)
+                         : vm.authReason.isEmpty() ? "Confirmation requise sur CoreS3" : vm.authReason;
+      line2 = vm.english ? "Tap the button to confirm." : "Touche le bouton pour confirmer.";
+      btnLabel = vm.english ? "ALLOW" : "AUTORISER";
       btnColor = kColorGreen;
       break;
     case SetupUiState::RECEIVING:
-      title = "Reception...";
-      line1 = vm.setupInfoLine.isEmpty() ? "Reception des parametres..." : vm.setupInfoLine;
-      line2 = "Laisse le cable USB branche.";
-      btnLabel = "PATIENTER...";
+      title = vm.english ? "Receiving..." : "Reception...";
+      line1 = vm.english ? String("Receiving settings...")
+                         : vm.setupInfoLine.isEmpty() ? "Reception des parametres..." : vm.setupInfoLine;
+      line2 = vm.english ? "Keep the USB cable connected." : "Laisse le cable USB branche.";
+      btnLabel = vm.english ? "PLEASE WAIT..." : "PATIENTER...";
       btnColor = kColorDisabled;
       btnEnabled = false;
       break;
     case SetupUiState::WIFI_CONNECTING:
-      title = "Connexion Wi-Fi";
-      line1 = "Verification du reseau Wi-Fi...";
-      line2 = "Laisse le cable USB branche.";
-      btnLabel = "CONNEXION...";
+      title = vm.english ? "Connecting to Wi-Fi" : "Connexion Wi-Fi";
+      line1 = vm.english ? "Checking your Wi-Fi network..." : "Verification du reseau Wi-Fi...";
+      line2 = vm.english ? "Keep the USB cable connected." : "Laisse le cable USB branche.";
+      btnLabel = vm.english ? "CONNECTING..." : "CONNEXION...";
       btnColor = kColorOrange;
       btnEnabled = false;
       break;
     case SetupUiState::AI_CHECKING:
-      title = "Service IA";
-      line1 = "Verification de la cle API...";
-      line2 = "Ne debranche pas le CoreS3.";
-      btnLabel = "VERIFICATION...";
+      title = vm.english ? "AI service" : "Service IA";
+      line1 = vm.english ? "Checking your API key..." : "Verification de la cle API...";
+      line2 = vm.english ? "Keep your CoreS3 connected." : "Ne debranche pas le CoreS3.";
+      btnLabel = vm.english ? "CHECKING..." : "VERIFICATION...";
       btnColor = kColorPrimary;
       btnEnabled = false;
       break;
     case SetupUiState::DONE:
-      title = "Configuration terminee";
-      line1 = "Ton assistant est pret !";
-      line2 = "Demarrage de l'interface...";
-      btnLabel = "PRET";
+      title = vm.english ? "Setup complete" : "Configuration terminee";
+      line1 = vm.english ? "Your assistant is ready!" : "Ton assistant est pret !";
+      line2 = vm.english ? "Starting the interface..." : "Demarrage de l'interface...";
+      btnLabel = vm.english ? "READY" : "PRET";
       btnColor = kColorGreen;
       btnEnabled = false;
       break;
     case SetupUiState::ERROR:
-      title = "Erreur";
-      line1 = vm.setupInfoLine.isEmpty() ? "Une erreur est survenue." : vm.setupInfoLine;
-      line2 = "Reessaie depuis VoiceKit Studio.";
-      btnLabel = "Configuration USB";
+      title = vm.english ? "Error" : "Erreur";
+      line1 = vm.english ? String(vm.setupInfoLine == "Echec connexion Wi-Fi" ? "Wi-Fi connection failed" : "Setup failed")
+                         : vm.setupInfoLine.isEmpty() ? "Une erreur est survenue." : vm.setupInfoLine;
+      line2 = vm.english ? "Try again in VoiceKit Studio." : "Reessaie depuis VoiceKit Studio.";
+      btnLabel = vm.english ? "USB setup" : "Configuration USB";
       btnColor = kColorOrange;
       break;
     case SetupUiState::SETUP_REQUIRED:
@@ -312,13 +375,13 @@ void DisplayUI::drawStatusArea(const DisplayViewModel& vm) {
   M5.Display.setTextColor(kColorCard, badgeCol);
   M5.Display.setTextSize(2);
   M5.Display.setTextDatum(middle_center);
-  M5.Display.drawString(displayStateToFrench(vm.state), 100, 79);
+  M5.Display.drawString(vm.english ? englishStatus(vm.state) : displayStateToFrench(vm.state), 100, 79);
 
   // Volume à droite
   M5.Display.setTextDatum(middle_right);
   M5.Display.setTextColor(kColorText, kColorCard);
   M5.Display.setTextSize(2);
-  String volStr = vm.muted ? "MUET" : (String("Vol ") + String(vm.volume) + "%");
+  String volStr = vm.muted ? (vm.english ? "MUTED" : "MUET") : (String("Vol ") + String(vm.volume) + "%");
   M5.Display.drawString(volStr, 296, 79);
 
   // Nom de la voix (espace libéré : meilleure lisibilité, aucune donnée technique interne)
@@ -326,7 +389,7 @@ void DisplayUI::drawStatusArea(const DisplayViewModel& vm) {
   M5.Display.setTextSize(1);
   M5.Display.setTextColor(kColorMuted, kColorCard);
   M5.Display.setCursor(22, 106);
-  M5.Display.print("Voix : ");
+  M5.Display.print(vm.english ? "Voice: " : "Voix : ");
   M5.Display.setTextColor(kColorText, kColorCard);
   String voiceName = vm.voice;
   if (voiceName.length() > 26) voiceName = voiceName.substring(0, 26);
@@ -335,7 +398,7 @@ void DisplayUI::drawStatusArea(const DisplayViewModel& vm) {
   // Ligne d'information utilisateur claire
   M5.Display.setCursor(22, 127);
   M5.Display.setTextColor((vm.state == DisplayState::ERROR) ? kColorRed : kColorMuted, kColorCard);
-  String info = vm.infoLine;
+  String info = vm.english ? englishInfo(vm) : vm.infoLine;
   info.trim();
   if (info.isEmpty()) {
     info = defaultInfoForState(vm.state);
