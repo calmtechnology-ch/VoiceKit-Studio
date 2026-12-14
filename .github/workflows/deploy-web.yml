@@ -34,15 +34,15 @@ jobs:
       - name: Install dependencies (reproducible)
         run: npm ci
 
-      - name: Run unit tests
-        run: npm test
-
       - name: Prepare validated generic firmware package
         run: |
           if [ ! -f firmware-packages/generic/latest.json ] || ! ls firmware-packages/generic/*/firmware.bin >/dev/null 2>&1; then
             python3 -m pip install --upgrade pip platformio
             npm run firmware:build:generic
           fi
+
+      - name: Run unit tests
+        run: npm test
 
       - name: Build static Web Edition (dist-web/)
         run: npm run build:web
