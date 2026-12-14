@@ -149,6 +149,15 @@ function findValidatedGenericFirmware(rootDir, localSecretValues) {
     throw new Error(`Manifeste générique invalide (${pkgDir}) : ${structCheck.errors.join(' | ')}`);
   }
 
+  // Prevent packaging stale binaries from an earlier checkout.
+  const header = path.join(rootDir, 'firmware', 'include', 'Version.h');
+  if (fs.existsSync(header)) {
+    const sourceVersion = fs.readFileSync(header, 'utf8').match(/kFirmwareVersion\s*=\s*"([^"]+)"/)?.[1];
+    if (!sourceVersion || manifest.firmwareVersion !== sourceVersion) {
+      throw new Error(`Firmware générique ${manifest.firmwareVersion} incompatible avec Version.h (${sourceVersion}). Relancez npm run firmware:build:generic.`);
+    }
+  }
+
   const verifiedFiles = [];
   for (const entry of manifest.files) {
     const binPath = path.resolve(pkgPath, entry.path);
