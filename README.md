@@ -35,6 +35,17 @@ No coding required.
 
 Connect your CoreS3 over USB-C, install the VoiceKit firmware if needed, configure your Wi-Fi network and AI provider (**Google Gemini** or **OpenAI**), and personalize your assistant's name, voice, language, and personality. Once saved, unplug the USB cable: your CoreS3 runs completely on its own.
 
+### Interactive Examples (`v0.7.1` development branch)
+
+VoiceKit Studio also includes a pedagogical **Applications** catalog (`My assistant | Applications | My CoreS3`) to discover, try directly on your CoreS3, understand, and inspect reusable C++ code for **5 VoiceKit applications**:
+1. **Make CoreS3 speak** (*Text to Speech — TTS*)
+2. **Show what I say** (*Speech to Text — STT*, built-in CoreS3 microphone with local silence rejection)
+3. **Personal Assistant** (*Bidirectional Voice Conversation*)
+4. **Voice Commands** (*Cloud STT + safe closed allow-list of local CoreS3 actions*)
+5. **Interactive Quiz** (*Touch UI + TTS + on-device state machine & scoring*)
+
+See [docs/INTERACTIVE_EXAMPLES.md](docs/INTERACTIVE_EXAMPLES.md), [docs/VOICEKIT_EXAMPLES_ANALYSIS.md](docs/VOICEKIT_EXAMPLES_ANALYSIS.md), and [docs/ADDING_AN_EXAMPLE.md](docs/ADDING_AN_EXAMPLE.md).
+
 ---
 
 ## How it works

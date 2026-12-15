@@ -48,16 +48,22 @@ import {
 import {
   INTERACTIVE_QUIZ_APP_ID,
   PERSONAL_ASSISTANT_APP_ID,
+  STT_EXAMPLE_APP_ID,
+  TTS_EXAMPLE_APP_ID,
+  VOICE_COMMANDS_APP_ID,
   createApplicationRegistry,
   createPersonalAssistantDefinition,
 } from './apps/applicationRegistry.js';
 import { createApplicationTransferManager } from './apps/applicationTransfer.js';
+import { tExample } from './apps/examplesI18n.js';
 import {
   DEFAULT_QUIZ_SETTINGS,
   buildQuizApplicationDefinition,
+  createInitialQuizSettings,
   normalizeQuizSettings,
 } from './apps/quizConfig.js';
 import { createApplicationsView } from './views/applicationsView.js';
+import { createCodeViewerDialog } from './views/codeViewerDialog.js';
 import { createDeviceView } from './views/deviceView.js';
 import { createHomeView } from './views/homeView.js';
 import { createInfoDialog } from './views/infoDialog.js';
@@ -151,9 +157,35 @@ const state = {
   configuringAppId: null,
   quizCatalog: null,
   quizSettings: { ...DEFAULT_QUIZ_SETTINGS },
+  quizLanguageManuallySet: false,
   appTransferInFlight: false,
   appTransferProgress: null,
   quizLiveStatus: null,
+  ttsDemo: {
+    text: 'Bonjour, je suis votre assistant vocal.',
+    provider: 'openai',
+    voice: 'coral',
+    language: 'fr-FR',
+    volume: 65,
+    phase: 'idle',
+    error: '',
+  },
+  sttDemo: {
+    language: 'fr-FR',
+    provider: 'gemini',
+    maxDurationSec: 10,
+    phase: 'idle',
+    levelPercent: 0,
+    interimText: '',
+    transcript: '',
+    error: '',
+  },
+  voiceCommandsDemo: {
+    phase: 'idle',
+    error: '',
+    lastResult: null,
+  },
+  demoSavedAssistantSnapshot: null,
 };
 
 let toastTimer = null;
@@ -168,6 +200,8 @@ let firmwareDialogController = null;
 let conflictDialog = null;
 let devicePickerDialog = null;
 let infoDialog = null;
+let codeViewerDialog = null;
+let openCodeViewerAppId = null;
 let autoConnect = null;
 const releaseChecker = createFirmwareReleaseManager({ runtimeConfig });
 
@@ -210,6 +244,20 @@ function chooseLanguage(lang, exactLocale) {
   }
   if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
     applicationsView.render(state);
+  }
+  if (!state.quizLanguageManuallySet && state.quizCatalog) {
+    state.quizSettings = normalizeQuizSettings(
+      { ...state.quizSettings, language: lang === 'en' ? 'en-US' : 'fr-CH' },
+      state.quizCatalog
+    );
+  }
+  const stockFr = tExample('tts.defaultText', false);
+  const stockEn = tExample('tts.defaultText', true);
+  if (state.ttsDemo.text === stockFr || state.ttsDemo.text === stockEn) {
+    state.ttsDemo.text = lang === 'en' ? stockEn : stockFr;
+  }
+  if (openCodeViewerAppId && codeViewerDialog) {
+    codeViewerDialog.refresh(getCodeViewerParamsForApp(openCodeViewerAppId));
   }
 }
 
@@ -688,6 +736,95 @@ const serial = createSerialClient({
           score: data.score ?? 0,
           percent: data.percent ?? 0,
           completed: true,
+        };
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
+      case 'audio_started':
+        if (state.configuringAppId === TTS_EXAMPLE_APP_ID) {
+          state.ttsDemo.phase = 'speaking';
+          state.ttsDemo.error = '';
+          if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+            applicationsView.render(state);
+          }
+        }
+        break;
+      case 'audio_finished':
+        if (state.configuringAppId === TTS_EXAMPLE_APP_ID && state.ttsDemo.phase === 'speaking') {
+          state.ttsDemo.phase = 'done';
+          if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+            applicationsView.render(state);
+          }
+        }
+        break;
+      case 'stt_level':
+        state.sttDemo.levelPercent = Number(data.levelPercent ?? 0);
+        {
+          const fillEl = document.getElementById('stt-level-fill');
+          if (fillEl) {
+            fillEl.style.width = `${Math.max(0, Math.min(100, state.sttDemo.levelPercent))}%`;
+          }
+        }
+        break;
+      case 'stt_transcription':
+        if (data.mode === 'voice_command') {
+          state.voiceCommandsDemo.phase = 'processing';
+        } else {
+          state.sttDemo.interimText = String(data.text || '');
+          state.sttDemo.phase = 'transcribing';
+        }
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
+      case 'stt_result':
+        if (data.mode === 'voice_command') {
+          state.sttDemo.levelPercent = 0;
+          if (!data.accepted) {
+            state.voiceCommandsDemo.phase = 'idle';
+            const en = document.documentElement.lang === 'en';
+            if (data.reason === 'SILENCE') {
+              state.voiceCommandsDemo.error = tExample('cmd.silence', en);
+            } else if (data.reason === 'CANCELLED') {
+              state.voiceCommandsDemo.error = '';
+            } else {
+              state.voiceCommandsDemo.error = data.message || tExample('cmd.unknown', en);
+            }
+          }
+        } else {
+          state.sttDemo.levelPercent = 0;
+          state.sttDemo.interimText = '';
+          if (data.accepted) {
+            state.sttDemo.phase = 'done';
+            state.sttDemo.transcript = String(data.transcript || '');
+            state.sttDemo.error = '';
+          } else if (data.reason === 'SILENCE') {
+            state.sttDemo.phase = 'silence';
+            state.sttDemo.error = '';
+          } else if (data.reason === 'CANCELLED') {
+            state.sttDemo.phase = 'cancelled';
+            state.sttDemo.error = '';
+          } else {
+            state.sttDemo.phase = 'idle';
+            state.sttDemo.error = String(data.message || data.reason || 'STT error');
+          }
+        }
+        if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+          applicationsView.render(state);
+        }
+        break;
+      case 'voice_command_result':
+        state.voiceCommandsDemo.phase = 'idle';
+        state.voiceCommandsDemo.error = '';
+        state.voiceCommandsDemo.lastResult = {
+          transcript: String(data.transcript || ''),
+          recognized: Boolean(data.recognized),
+          command: String(data.command || ''),
+          param: String(data.param || ''),
+          executed: Boolean(data.executed),
+          result: String(data.result || ''),
+          error: String(data.error || ''),
         };
         if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
           applicationsView.render(state);
@@ -1423,11 +1560,13 @@ async function loadQuizCatalog() {
     state.quizCatalog = catalog;
     state.quizSettings = normalizeQuizSettings(
       {
-        ...catalog.defaultSettings,
-        language: locale || state.draftConfig.language || 'fr-CH',
+        ...createInitialQuizSettings(locale || state.draftConfig.language || 'fr-CH'),
+        ...(catalog.defaultSettings || {}),
+        language: (locale || state.draftConfig.language || 'fr-CH').startsWith('en') ? 'en-US' : 'fr-CH',
       },
       catalog
     );
+    state.quizLanguageManuallySet = false;
   } catch (err) {
     state.diagnosticsManager.addLog('error', 'Apps', `Impossible de charger le catalogue Quiz : ${err.message}`);
   }
@@ -1447,6 +1586,7 @@ function handleEditQuizField(item, anchor) {
         next.questionCount = Number.parseInt(nextVal, 10);
       } else if (item.field === 'language') {
         next.language = String(nextVal);
+        state.quizLanguageManuallySet = true;
       } else if (item.field === 'voiceEnabled') {
         next.voiceEnabled = nextVal === true || nextVal === 'true';
       } else if (item.field === 'randomOrder') {
@@ -1557,6 +1697,394 @@ async function handleStopActiveApplication() {
   }
 }
 
+function getCodeViewerParamsForApp(appId) {
+  if (appId === TTS_EXAMPLE_APP_ID) {
+    return {
+      text: state.ttsDemo.text,
+      provider: state.ttsDemo.provider,
+      voice: state.ttsDemo.voice,
+      language: state.ttsDemo.language,
+      volume: state.ttsDemo.volume,
+    };
+  }
+  if (appId === STT_EXAMPLE_APP_ID) {
+    return {
+      provider: state.sttDemo.provider,
+      language: state.sttDemo.language,
+      maxDurationSec: state.sttDemo.maxDurationSec,
+    };
+  }
+  if (appId === VOICE_COMMANDS_APP_ID) {
+    return {
+      provider: state.draftConfig.provider,
+      language: state.draftConfig.language,
+    };
+  }
+  if (appId === INTERACTIVE_QUIZ_APP_ID) {
+    return {
+      provider: state.draftConfig.provider,
+      language: state.quizSettings.language,
+      voiceEnabled: state.quizSettings.voiceEnabled,
+      volume: state.draftConfig.volume,
+    };
+  }
+  return {
+    provider: state.draftConfig.provider,
+    voice: state.draftConfig.voice,
+    language: state.draftConfig.language,
+    volume: state.draftConfig.volume,
+    systemPrompt: state.draftConfig.systemPrompt,
+  };
+}
+
+function openCodeViewerForApp(appId) {
+  openCodeViewerAppId = appId;
+  codeViewerDialog?.open(appId, getCodeViewerParamsForApp(appId));
+}
+
+function syncDemoDefaultsFromAssistant() {
+  const en = document.documentElement.lang === 'en';
+  const cfg = state.draftConfig || createDefaultConfig();
+  const prov = normalizeProvider(cfg.provider) || 'gemini';
+  const voice = isVoiceCompatible(prov, cfg.voice, state.voiceCatalog)
+    ? cfg.voice
+    : getDefaultVoiceForProvider(prov);
+  state.ttsDemo = {
+    text: tExample('tts.defaultText', en),
+    provider: prov,
+    voice,
+    language: cfg.language || (en ? 'en-US' : 'fr-FR'),
+    volume: Number.isFinite(cfg.volume) ? cfg.volume : 65,
+    phase: 'idle',
+    error: '',
+  };
+  state.sttDemo = {
+    language: cfg.language || (en ? 'en-US' : 'fr-FR'),
+    provider: prov,
+    maxDurationSec: 10,
+    phase: 'idle',
+    levelPercent: 0,
+    interimText: '',
+    transcript: '',
+    error: '',
+  };
+  state.voiceCommandsDemo = {
+    phase: 'idle',
+    error: '',
+    lastResult: null,
+  };
+}
+
+function openExampleById(appId) {
+  if (appId === TTS_EXAMPLE_APP_ID || appId === STT_EXAMPLE_APP_ID || appId === VOICE_COMMANDS_APP_ID) {
+    if (!state.demoSavedAssistantSnapshot && state.appliedConfig) {
+      state.demoSavedAssistantSnapshot = cloneConfig(state.appliedConfig);
+    }
+    if (appId === TTS_EXAMPLE_APP_ID && state.ttsDemo.phase === 'idle' && !state.ttsDemo._initialized) {
+      syncDemoDefaultsFromAssistant();
+      state.ttsDemo._initialized = true;
+    }
+    if (appId === STT_EXAMPLE_APP_ID && state.sttDemo.phase === 'idle' && !state.sttDemo._initialized) {
+      const cfg = state.draftConfig || createDefaultConfig();
+      state.sttDemo.provider = normalizeProvider(cfg.provider) || 'gemini';
+      state.sttDemo.language = cfg.language || (document.documentElement.lang === 'en' ? 'en-US' : 'fr-FR');
+      state.sttDemo._initialized = true;
+    }
+  }
+  state.configuringAppId = appId;
+  renderAll();
+}
+
+async function leaveCurrentExample() {
+  const prevAppId = state.configuringAppId;
+  state.configuringAppId = null;
+  state.ttsDemo.phase = 'idle';
+  state.sttDemo.phase = 'idle';
+  state.sttDemo.levelPercent = 0;
+  state.voiceCommandsDemo.phase = 'idle';
+
+  if (state.connectionState === 'connected') {
+    if (state.capabilities?.supportsInteractiveExamples) {
+      serial.sendCommand('demo_exit', {}, { timeoutMs: 2500 }).catch(() => {});
+    }
+    // Restore previous assistant RAM settings if TTS/STT demo temporarily modified them
+    if (
+      state.demoSavedAssistantSnapshot &&
+      (prevAppId === TTS_EXAMPLE_APP_ID || prevAppId === STT_EXAMPLE_APP_ID)
+    ) {
+      const snap = state.demoSavedAssistantSnapshot;
+      state.demoSavedAssistantSnapshot = null;
+      serial.applyConfig(snap).catch(() => {});
+    }
+  }
+  renderAll();
+}
+
+async function applyTemporaryDemoVoiceConfig({ provider, voice, language, volume }) {
+  if (!state.demoSavedAssistantSnapshot && state.appliedConfig) {
+    state.demoSavedAssistantSnapshot = cloneConfig(state.appliedConfig);
+  }
+  const base = cloneConfig(state.appliedConfig || state.draftConfig);
+  const next = {
+    ...base,
+    provider: provider || base.provider,
+    voice: voice || base.voice,
+    language: language || base.language,
+    volume: Number.isFinite(volume) ? volume : base.volume,
+    muted: false,
+  };
+  if (!isVoiceCompatible(next.provider, next.voice, state.voiceCatalog)) {
+    next.voice = getDefaultVoiceForProvider(next.provider);
+  }
+  const resp = await serial.applyConfig(next);
+  if (!resp?.ok) {
+    throw new Error(resp?.message || 'Unable to apply temporary voice settings.');
+  }
+  if (resp.data?.async) {
+    // Brief wait for provider/voice session to settle before speaking or listening
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+}
+
+function handleEditTtsField(item, anchor) {
+  if (!fieldEditor) return;
+  fieldEditor.open(item, {
+    state,
+    caps: state.capabilities,
+    anchor,
+    onCommit: (nextVal) => {
+      if (item.field === 'provider') {
+        const prov = normalizeProvider(nextVal) || 'gemini';
+        state.ttsDemo.provider = prov;
+        if (!isVoiceCompatible(prov, state.ttsDemo.voice, state.voiceCatalog)) {
+          state.ttsDemo.voice = getDefaultVoiceForProvider(prov);
+        }
+      } else if (item.field === 'voice') {
+        state.ttsDemo.voice = String(nextVal);
+      } else if (item.field === 'language') {
+        state.ttsDemo.language = String(nextVal);
+      } else if (item.field === 'volume') {
+        state.ttsDemo.volume = Math.max(0, Math.min(100, Number.parseInt(nextVal, 10) || 65));
+      }
+      state.ttsDemo.error = '';
+      renderAll();
+    },
+  });
+}
+
+async function handleTtsSpeak() {
+  const en = document.documentElement.lang === 'en';
+  const text = String(state.ttsDemo.text || '').trim();
+  if (!text) {
+    state.ttsDemo.error = tExample('tts.error.empty', en);
+    renderAll();
+    return;
+  }
+  if (state.connectionState !== 'connected') {
+    state.ttsDemo.error = tExample('tts.error.disconnected', en);
+    renderAll();
+    return;
+  }
+  state.ttsDemo.error = '';
+  state.ttsDemo.phase = 'preparing';
+  renderAll();
+  try {
+    await applyTemporaryDemoVoiceConfig({
+      provider: state.ttsDemo.provider,
+      voice: state.ttsDemo.voice,
+      language: state.ttsDemo.language,
+      volume: state.ttsDemo.volume,
+    });
+    const resp = await serial.testVoice(text);
+    if (!resp?.ok) {
+      throw new Error(resp?.message || 'TTS error');
+    }
+    state.ttsDemo.phase = 'speaking';
+  } catch (err) {
+    state.ttsDemo.phase = 'idle';
+    state.ttsDemo.error = err.message || 'TTS error';
+    showToast('error', state.ttsDemo.error, 5000);
+  }
+  renderAll();
+}
+
+async function handleTtsStop() {
+  if (state.connectionState === 'connected') {
+    await serial.stop().catch(() => {});
+  }
+  state.ttsDemo.phase = 'stopped';
+  state.ttsDemo.error = '';
+  renderAll();
+}
+
+function handleTtsReset() {
+  syncDemoDefaultsFromAssistant();
+  state.ttsDemo._initialized = true;
+  renderAll();
+}
+
+function handleEditSttField(item, anchor) {
+  if (!fieldEditor) return;
+  fieldEditor.open(item, {
+    state,
+    caps: state.capabilities,
+    anchor,
+    onCommit: (nextVal) => {
+      if (item.field === 'provider') {
+        state.sttDemo.provider = normalizeProvider(nextVal) || 'gemini';
+      } else if (item.field === 'language') {
+        state.sttDemo.language = String(nextVal);
+      } else if (item.field === 'maxDurationSec') {
+        state.sttDemo.maxDurationSec = Math.max(3, Math.min(30, Number.parseInt(nextVal, 10) || 10));
+      }
+      state.sttDemo.error = '';
+      renderAll();
+    },
+  });
+}
+
+async function handleSttStart() {
+  const en = document.documentElement.lang === 'en';
+  if (state.connectionState !== 'connected') {
+    state.sttDemo.error = tExample('tts.error.disconnected', en);
+    renderAll();
+    return;
+  }
+  if (!state.capabilities?.supportsSttDemo) {
+    state.sttDemo.error = tExample('stt.status.firmwareRequired', en);
+    renderAll();
+    return;
+  }
+  state.sttDemo.error = '';
+  state.sttDemo.interimText = '';
+  state.sttDemo.levelPercent = 0;
+  state.sttDemo.phase = 'listening';
+  renderAll();
+  try {
+    if (
+      state.sttDemo.provider !== state.appliedConfig?.provider ||
+      state.sttDemo.language !== state.appliedConfig?.language
+    ) {
+      await applyTemporaryDemoVoiceConfig({
+        provider: state.sttDemo.provider,
+        language: state.sttDemo.language,
+      });
+    }
+    const resp = await serial.sendCommand(
+      'stt_start',
+      { maxDurationMs: state.sttDemo.maxDurationSec * 1000, mode: 'stt' },
+      { timeoutMs: 5000 }
+    );
+    if (!resp?.ok) {
+      throw new Error(resp?.message || 'Unable to start STT capture.');
+    }
+  } catch (err) {
+    state.sttDemo.phase = 'idle';
+    state.sttDemo.error = err.message;
+    showToast('error', err.message, 5000);
+  }
+  renderAll();
+}
+
+async function handleSttFinish() {
+  if (state.connectionState !== 'connected') return;
+  state.sttDemo.phase = 'transcribing';
+  renderAll();
+  try {
+    const resp = await serial.sendCommand('stt_stop', {}, { timeoutMs: 5000 });
+    if (!resp?.ok) {
+      throw new Error(resp?.message || 'Unable to stop STT capture.');
+    }
+  } catch (err) {
+    state.sttDemo.phase = 'idle';
+    state.sttDemo.error = err.message;
+  }
+  renderAll();
+}
+
+async function handleSttCancel() {
+  if (state.connectionState === 'connected') {
+    await serial.sendCommand('stt_cancel', {}, { timeoutMs: 3000 }).catch(() => {});
+  }
+  state.sttDemo.phase = 'cancelled';
+  state.sttDemo.levelPercent = 0;
+  state.sttDemo.interimText = '';
+  renderAll();
+}
+
+async function handleSttCopy() {
+  const en = document.documentElement.lang === 'en';
+  if (!state.sttDemo.transcript) return;
+  try {
+    await navigator.clipboard.writeText(state.sttDemo.transcript);
+    showToast('success', tExample('stt.copied', en), 2500);
+  } catch {
+    showToast('warning', en ? 'Copy failed.' : 'Copie impossible.', 3000);
+  }
+}
+
+function handleSttClear() {
+  state.sttDemo.transcript = '';
+  state.sttDemo.interimText = '';
+  state.sttDemo.phase = 'idle';
+  state.sttDemo.error = '';
+  renderAll();
+}
+
+async function handleVoiceCommandStart() {
+  const en = document.documentElement.lang === 'en';
+  if (state.connectionState !== 'connected') {
+    state.voiceCommandsDemo.error = tExample('tts.error.disconnected', en);
+    renderAll();
+    return;
+  }
+  if (!state.capabilities?.supportsVoiceCommandsDemo) {
+    state.voiceCommandsDemo.error = tExample('cmd.status.firmwareRequired', en);
+    renderAll();
+    return;
+  }
+  state.voiceCommandsDemo.error = '';
+  state.voiceCommandsDemo.phase = 'listening';
+  renderAll();
+  try {
+    const resp = await serial.sendCommand(
+      'stt_start',
+      { maxDurationMs: 8000, mode: 'voice_command' },
+      { timeoutMs: 5000 }
+    );
+    if (!resp?.ok) {
+      throw new Error(resp?.message || 'Unable to start voice command capture.');
+    }
+  } catch (err) {
+    state.voiceCommandsDemo.phase = 'idle';
+    state.voiceCommandsDemo.error = err.message;
+    showToast('error', err.message, 5000);
+  }
+  renderAll();
+}
+
+async function handleVoiceCommandFinish() {
+  if (state.connectionState !== 'connected') return;
+  state.voiceCommandsDemo.phase = 'processing';
+  renderAll();
+  try {
+    await serial.sendCommand('stt_stop', {}, { timeoutMs: 5000 });
+  } catch (err) {
+    state.voiceCommandsDemo.phase = 'idle';
+    state.voiceCommandsDemo.error = err.message;
+  }
+  renderAll();
+}
+
+async function handleVoiceCommandCancel() {
+  if (state.connectionState === 'connected') {
+    await serial.sendCommand('stt_cancel', {}, { timeoutMs: 3000 }).catch(() => {});
+  }
+  state.voiceCommandsDemo.phase = 'idle';
+  state.voiceCommandsDemo.error = '';
+  renderAll();
+}
+
 function bindGlobalEvents() {
   document.getElementById('nav-applications')?.addEventListener('click', () => {
     if (state.connectedView !== APP_VIEWS.APPLICATIONS) {
@@ -1566,6 +2094,9 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('nav-assistant')?.addEventListener('click', () => {
+    if (state.configuringAppId) {
+      leaveCurrentExample();
+    }
     if (state.connectedView !== APP_VIEWS.STUDIO) {
       state.connectedView = APP_VIEWS.STUDIO;
       renderAll();
@@ -1573,6 +2104,9 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('nav-device')?.addEventListener('click', () => {
+    if (state.configuringAppId) {
+      leaveCurrentExample();
+    }
     if (state.connectedView !== APP_VIEWS.DEVICE) {
       state.connectedView = APP_VIEWS.DEVICE;
       renderAll();
@@ -1629,6 +2163,11 @@ async function init() {
   infoDialog = createInfoDialog({
     dialogEl: document.getElementById('info-dialog'),
     isWebEdition: runtimeConfig.isWebEdition,
+  });
+
+  codeViewerDialog = createCodeViewerDialog({
+    dialogEl: document.getElementById('code-viewer-dialog'),
+    onToast: (tone, msg) => showToast(tone, msg, 3000),
   });
 
   fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));
@@ -1881,20 +2420,34 @@ async function init() {
   applicationsView = createApplicationsView({
     container: document.getElementById('view-applications'),
     registry: applicationRegistry,
+    onOpenExample: (appId) => openExampleById(appId),
     onConfigureAssistant: () => {
-      state.configuringAppId = null;
+      leaveCurrentExample();
       state.connectedView = APP_VIEWS.STUDIO;
       renderAll();
     },
     onActivateAssistant: () => handleActivatePersonalAssistant(),
-    onOpenQuizConfig: () => {
-      state.configuringAppId = INTERACTIVE_QUIZ_APP_ID;
-      renderAll();
+    onBackToLibrary: () => leaveCurrentExample(),
+    onOpenCodeViewer: (appId) => openCodeViewerForApp(appId),
+    onEditTtsField: (item, anchor) => handleEditTtsField(item, anchor),
+    onTtsTextInput: (val) => {
+      state.ttsDemo.text = val;
+      if (state.ttsDemo.error) {
+        state.ttsDemo.error = '';
+      }
     },
-    onBackToLibrary: () => {
-      state.configuringAppId = null;
-      renderAll();
-    },
+    onTtsSpeak: () => handleTtsSpeak(),
+    onTtsStop: () => handleTtsStop(),
+    onTtsReset: () => handleTtsReset(),
+    onEditSttField: (item, anchor) => handleEditSttField(item, anchor),
+    onSttStart: () => handleSttStart(),
+    onSttFinish: () => handleSttFinish(),
+    onSttCancel: () => handleSttCancel(),
+    onSttCopy: () => handleSttCopy(),
+    onSttClear: () => handleSttClear(),
+    onVoiceCommandStart: () => handleVoiceCommandStart(),
+    onVoiceCommandFinish: () => handleVoiceCommandFinish(),
+    onVoiceCommandCancel: () => handleVoiceCommandCancel(),
     onEditQuizField: (item, anchor) => handleEditQuizField(item, anchor),
     onPreviewQuiz: () => handleSendQuizApplication('preview'),
     onActivateQuiz: () => handleSendQuizApplication('activate'),

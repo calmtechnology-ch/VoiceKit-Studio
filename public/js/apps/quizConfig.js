@@ -16,6 +16,19 @@ export const DEFAULT_QUIZ_SETTINGS = Object.freeze({
   feedback: 'immediate',
 });
 
+/**
+ * Crée les paramètres initiaux d'un nouveau quiz alignés sur la langue d'interface active.
+ * - Interface FR -> français ('fr-CH') par défaut
+ * - Interface EN -> anglais ('en-US') par défaut
+ */
+export function createInitialQuizSettings(uiLocale = 'fr-CH') {
+  const isEn = String(uiLocale || '').toLowerCase().startsWith('en');
+  return {
+    ...DEFAULT_QUIZ_SETTINGS,
+    language: isEn ? 'en-US' : 'fr-CH',
+  };
+}
+
 export function getQuizTopics(quizCatalog) {
   if (!quizCatalog || !Array.isArray(quizCatalog.topics)) return [];
   return quizCatalog.topics.filter((t) => t && typeof t.id === 'string' && Array.isArray(t.questions) && t.questions.length > 0);

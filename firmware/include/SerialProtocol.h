@@ -13,6 +13,8 @@
 
 namespace vkstudio {
 
+class InteractiveDemoController;
+
 class SerialProtocol {
  public:
   void begin(ConfigManager* configManager,
@@ -20,7 +22,8 @@ class SerialProtocol {
              Diagnostics* diagnostics,
              CredentialsManager* credentialsManager = nullptr,
              SetupManager* setupManager = nullptr,
-             ApplicationManager* appManager = nullptr);
+             ApplicationManager* appManager = nullptr,
+             InteractiveDemoController* demoController = nullptr);
 
   void poll();
   bool useEnglishDisplay() const {
@@ -41,6 +44,7 @@ class SerialProtocol {
   CredentialsManager* credentialsManager_ = nullptr;
   SetupManager* setupManager_ = nullptr;
   ApplicationManager* appManager_ = nullptr;
+  InteractiveDemoController* demoController_ = nullptr;
 
   int8_t displayOverride_ = -1;  // Temporary UI choice before provisioning completes.
   String rxBuffer_;

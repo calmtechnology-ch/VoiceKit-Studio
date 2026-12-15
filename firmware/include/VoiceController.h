@@ -16,6 +16,10 @@ struct VoiceControllerEvents {
   std::function<void(const String& errMsg)> onErrorRecorded;
   std::function<void(int32_t latencyMs)> onLatencyRecorded;
   std::function<void(const StudioConfig& syncedConfig)> onConfigSynced;
+  std::function<void(const String& text, bool isFinal)> onTranscript;
+  std::function<void(const String& reason)> onSilence;
+  std::function<void()> onCaptureProcessing;
+  std::function<bool()> shouldSuppressSpeech;
 };
 
 class VoiceController {
@@ -54,6 +58,10 @@ class VoiceController {
   bool testTone(String& outErrorCode, String& outErrorMessage);
   bool startCapture(String& outErrorCode, String& outErrorMessage);
   bool finishCapture(String& outErrorCode, String& outErrorMessage);
+  void cancelCapture();
+  void setTemporaryMicTimeoutMs(uint32_t ms);
+  void restoreMicTimeoutMs();
+  uint8_t adjustVolumeStep(int8_t deltaPercent);
   void triggerStop();
   void onDisplayMainButton();
 

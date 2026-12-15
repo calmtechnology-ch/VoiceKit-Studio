@@ -36,18 +36,12 @@ const ROOT = path.resolve(__dirname, '..');
 const QUIZ_JSON_PATH = path.join(ROOT, 'public', 'apps', 'interactive-quiz.json');
 const QUIZ_CATALOG = JSON.parse(fs.readFileSync(QUIZ_JSON_PATH, 'utf8'));
 
-test('v0.7.0 — Registre des applications : expose uniquement Assistant personnel et Quiz interactif', () => {
+test('v0.7.0 — Registre des applications : conserve Assistant personnel et Quiz interactif', () => {
   const registry = createApplicationRegistry();
-  const list = registry.list();
-  assert.equal(list.length, 2);
-  assert.deepEqual(
-    list.map((a) => a.id),
-    [PERSONAL_ASSISTANT_APP_ID, INTERACTIVE_QUIZ_APP_ID]
-  );
   assert.equal(registry.has(PERSONAL_ASSISTANT_APP_ID), true);
   assert.equal(registry.has(INTERACTIVE_QUIZ_APP_ID), true);
   assert.equal(registry.has('fake-demo-app'), false);
-  assert.equal(APP_VERSION, '0.7.0');
+  assert.equal(APP_VERSION, '0.7.1');
 });
 
 test('v0.7.0 — Catalogue Quiz JSON : 3 thèmes FR/EN >= 5 questions chacun, 3 réponses et zéro secret', () => {

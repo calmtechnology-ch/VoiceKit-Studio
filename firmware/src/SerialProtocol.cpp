@@ -1,5 +1,6 @@
 #include "SerialProtocol.h"
 #include <esp_system.h>
+#include "InteractiveDemoController.h"
 #include "ProfileManager.h"
 #include "Version.h"
 
@@ -23,13 +24,15 @@ void SerialProtocol::begin(ConfigManager* configManager,
                            Diagnostics* diagnostics,
                            CredentialsManager* credentialsManager,
                            SetupManager* setupManager,
-                           ApplicationManager* appManager) {
+                           ApplicationManager* appManager,
+                           InteractiveDemoController* demoController) {
   configManager_ = configManager;
   voiceController_ = voiceController;
   diagnostics_ = diagnostics;
   credentialsManager_ = credentialsManager;
   setupManager_ = setupManager;
   appManager_ = appManager;
+  demoController_ = demoController;
   rxBuffer_.reserve(512);
   discardUntilNewline_ = false;
 }
@@ -143,6 +146,7 @@ void SerialProtocol::processLine(const String& line) {
   // STOP : priorité immédiate
   if (strcmp(cmd, "stop") == 0) {
     voiceController_->triggerStop();
+    if (demoController_) demoController_->handleStop();
     if (appManager_) appManager_->handleStop();
     sendOk(id, "stop", [](JsonObject d) { d["stopped"] = true; });
     return;
@@ -849,6 +853,100 @@ void SerialProtocol::processLine(const String& line) {
       appManager_->transferAbort(transferId);
     }
     sendOk(id, cmd, [](JsonObject out) { out["aborted"] = true; });
+    return;
+  }
+
+  // =========================================================================
+  // Commandes Exemples Interactifs (Firmware v0.5.1 / Studio v0.7.1)
+  // =========================================================================
+
+  if (strcmp(cmd, "stt_start") == 0) {
+    if (!demoController_) {
+      sendError(id, cmd, "UNSUPPORTED", "Interactive demo controller unavailable.");
+      return;
+    }
+    uint32_t maxDurationMs = 10000;
+    String modeStr = "stt";
+    if (req["data"].is<JsonObjectConst>()) {
+      maxDurationMs = req["data"]["maxDurationMs"] | 10000;
+      modeStr = req["data"]["mode"] | "stt";
+    }
+    DemoCaptureMode mode =
+        (modeStr == "voice_command") ? DemoCaptureMode::VOICE_COMMAND : DemoCaptureMode::STT_ONLY;
+    String errCode, errMsg;
+    if (!demoController_->startStt(maxDurationMs, mode, errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [maxDurationMs, modeStr](JsonObject out) {
+      out["accepted"] = true;
+      out["async"] = true;
+      out["mode"] = modeStr;
+      out["maxDurationMs"] = maxDurationMs;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "stt_stop") == 0) {
+    if (!demoController_) {
+      sendError(id, cmd, "UNSUPPORTED", "Interactive demo controller unavailable.");
+      return;
+    }
+    String errCode, errMsg;
+    if (!demoController_->stopStt(errCode, errMsg)) {
+      sendError(id, cmd, errCode.c_str(), errMsg);
+      return;
+    }
+    sendOk(id, cmd, [](JsonObject out) {
+      out["accepted"] = true;
+      out["async"] = true;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "stt_cancel") == 0) {
+    if (demoController_) {
+      demoController_->cancelStt();
+    } else if (voiceController_) {
+      voiceController_->cancelCapture();
+    }
+    sendOk(id, cmd, [](JsonObject out) { out["cancelled"] = true; });
+    return;
+  }
+
+  if (strcmp(cmd, "exec_local_command") == 0) {
+    if (!demoController_) {
+      sendError(id, cmd, "UNSUPPORTED", "Interactive demo controller unavailable.");
+      return;
+    }
+    if (!req["data"].is<JsonObjectConst>()) {
+      sendError(id, cmd, "INVALID_ARGS", "Missing data object.");
+      return;
+    }
+    String command = req["data"]["command"] | "";
+    String param = req["data"]["param"] | "";
+    command.trim();
+    param.trim();
+    LocalCommandExecResult execRes =
+        demoController_->executeLocalCommand(command, param, useEnglishDisplay());
+    if (!execRes.executed) {
+      sendError(id, cmd, execRes.errorCode.c_str(), execRes.errorMessage);
+      return;
+    }
+    sendOk(id, cmd, [&execRes](JsonObject out) {
+      out["executed"] = true;
+      out["command"] = execRes.command;
+      out["param"] = execRes.param;
+      out["result"] = execRes.resultText;
+    });
+    return;
+  }
+
+  if (strcmp(cmd, "demo_exit") == 0) {
+    if (demoController_) {
+      demoController_->exitDemo();
+    }
+    sendOk(id, cmd, [](JsonObject out) { out["exited"] = true; });
     return;
   }
 

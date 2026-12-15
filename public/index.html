@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="voicekit-runtime" content="local" />
-  <title>VoiceKit Studio v0.7.0</title>
+  <title>VoiceKit Studio v0.7.1</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="css/simple-mode.css" />
   <link rel="stylesheet" href="css/firmware.css" />
@@ -20,20 +20,20 @@
       <nav id="header-nav" class="vk-header-nav" aria-label="Navigation principale" hidden>
         <button
           type="button"
-          id="nav-applications"
-          class="vk-nav-link"
-          data-nav-view="applications"
-        >
-          Applications
-        </button>
-        <button
-          type="button"
           id="nav-assistant"
           class="vk-nav-link"
           data-nav-view="studio"
           aria-current="page"
         >
           Mon assistant
+        </button>
+        <button
+          type="button"
+          id="nav-applications"
+          class="vk-nav-link"
+          data-nav-view="applications"
+        >
+          Applications
         </button>
         <button
           type="button"
@@ -78,7 +78,7 @@
     <section id="view-device" class="vk-view vk-view-device" aria-label="Mon CoreS3" hidden></section>
 
     <footer class="vk-footer">
-      <span id="vk-footer-edition">VoiceKit Studio v0.7.0 · Local Edition · CalmTechnology</span>
+      <span id="vk-footer-edition">VoiceKit Studio v0.7.1 · Local Edition · CalmTechnology</span>
       <span class="vk-footer-sep" aria-hidden="true">·</span>
       <button type="button" id="btn-footer-privacy" class="vk-footer-link">Confidentialité</button>
       <span class="vk-footer-sep" aria-hidden="true">·</span>
@@ -92,6 +92,7 @@
   <dialog id="firmware-dialog" class="vk-dialog vk-firmware-dialog"></dialog>
   <dialog id="sync-conflict-dialog" class="vk-dialog vk-sync-dialog"></dialog>
   <dialog id="info-dialog" class="vk-dialog vk-device-dialog vk-info-dialog"></dialog>
+  <dialog id="code-viewer-dialog" class="vk-dialog vk-device-dialog vk-code-dialog"></dialog>
 
   <input type="file" id="hidden-import-input" accept=".json,application/json" hidden />
   <script type="module" src="js/app.js"></script>

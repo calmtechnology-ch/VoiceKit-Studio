@@ -633,12 +633,12 @@ test('v0.7.0 Web Edition — Onglet Applications, Quiz interactif et zéro appel
   await expect(page.locator('#nav-applications')).toBeVisible();
   await page.click('#nav-applications');
   await expect(page.locator('#view-applications')).toBeVisible();
-  await expect(page.locator('.vk-app-card')).toHaveCount(2);
+  await expect(page.locator('.vk-app-card')).toHaveCount(5);
 
-  await page.click('.vk-app-card[data-app-id="interactive-quiz"] [data-app-action="configure-quiz"]');
+  await page.click('.vk-app-card[data-app-id="interactive-quiz"] [data-app-action="open-interactive-quiz"]');
   await expect(page.locator('#quiz-interactive-sentences')).toContainText('Je souhaite faire un quiz de');
   await page.click('#btn-quiz-activate');
-  await expect(page.locator('.vk-quiz-topbar .vk-app-badge')).toContainText('Actif');
+  await expect(page.locator('.vk-quiz-topbar .vk-app-badge')).toContainText('Active');
 
   expect(monitors.forbiddenApiCalls).toEqual([]);
   expect(monitors.failed404).toEqual([]);

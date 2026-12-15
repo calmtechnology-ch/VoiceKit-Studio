@@ -182,6 +182,9 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
       emitEvent("capture_started", [](JsonObject d) { d["mode"] = "ptt"; });
     } else if (newState == VoiceInteractionState::PROCESSING) {
       lastInfoLine_ = "Preparation de la reponse...";
+      if (events_.onCaptureProcessing) {
+        events_.onCaptureProcessing();
+      }
       emitEvent("capture_finished", [](JsonObject d) {
         d["accepted"] = true;
         d["reason"] = "OK";
@@ -195,6 +198,9 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
   interaction_.onSilenceDetected([this](const char* reason) {
     String r = reason ? String(reason) : String("SILENCE");
     lastInfoLine_ = "Aucune parole detectee";
+    if (events_.onSilence) {
+      events_.onSilence(r);
+    }
     emitEvent("capture_finished", [r](JsonObject d) {
       d["accepted"] = false;
       d["reason"] = r;
@@ -278,7 +284,23 @@ bool VoiceController::begin(const StudioConfig& initialConfig,
     interaction_.notifyListeningFinished();
   });
 
+  voice_.onTranscription([this](const String& text, bool isFinal) {
+    if (events_.onTranscript) {
+      events_.onTranscript(text, isFinal);
+    }
+  });
+
+  voice_.onUserText([this](const String& text, bool isFinal) {
+    if (events_.onTranscript) {
+      events_.onTranscript(text, isFinal);
+    }
+  });
+
   voice_.onSpeechStarted([this]() {
+    if (events_.shouldSuppressSpeech && events_.shouldSuppressSpeech()) {
+      voice_.stop();
+      return;
+    }
     lastInfoLine_ = "Reponse vocale en cours";
     interaction_.notifySpeechStarted();
     int32_t lat = voice_.getLatencyMetrics().getResponseLatencyMs();
@@ -677,6 +699,36 @@ bool VoiceController::finishCapture(String& outErrorCode, String& outErrorMessag
   return true;
 }
 
+void VoiceController::cancelCapture() {
+  interaction_.triggerStop();
+  voice_.cancelListening();
+  lastInfoLine_ = "Capture annulee";
+  emitStatusChanged();
+}
+
+void VoiceController::setTemporaryMicTimeoutMs(uint32_t ms) {
+  VoiceInteractionConfig ic = interactionCfg_;
+  ic.micTimeoutMs = ms;
+  interaction_.setConfig(ic);
+}
+
+void VoiceController::restoreMicTimeoutMs() {
+  interaction_.setConfig(interactionCfg_);
+}
+
+uint8_t VoiceController::adjustVolumeStep(int8_t deltaPercent) {
+  int nextVol = static_cast<int>(currentConfig_.volume) + static_cast<int>(deltaPercent);
+  if (nextVol < 0) nextVol = 0;
+  if (nextVol > 100) nextVol = 100;
+  currentConfig_.volume = static_cast<uint8_t>(nextVol);
+  currentConfig_.muted = false;
+  toneVolumeRestorePending_ = false;
+  voice_.setVolume(currentConfig_.volume);
+  notifyConfigSynced();
+  emitStatusChanged();
+  return currentConfig_.volume;
+}
+
 void VoiceController::triggerStop() {
   reconnectPending_ = false;
   interaction_.triggerStop();
@@ -868,6 +920,10 @@ void VoiceController::writeCapabilitiesJson(JsonObject obj) const {
   obj["supportsProviderTest"] = true;
   obj["supportsCredentialReset"] = true;
   obj["supportsApplications"] = true;
+  obj["supportsInteractiveExamples"] = true;
+  obj["supportsSttDemo"] = true;
+  obj["supportsVoiceCommandsDemo"] = true;
+  obj["supportsCancelCapture"] = true;
   obj["applicationEngineVersion"] = kApplicationEngineVersion;
   obj["maxApplicationBytes"] = kMaxApplicationJsonBytes;
 

@@ -40,6 +40,7 @@
 #include "CredentialsManager.h"
 #include "Diagnostics.h"
 #include "DisplayUI.h"
+#include "InteractiveDemoController.h"
 #include "SerialProtocol.h"
 #include "SetupManager.h"
 #include "Version.h"
@@ -55,6 +56,7 @@ vkstudio::VoiceController g_voiceController;
 vkstudio::SerialProtocol g_serialProtocol;
 vkstudio::DisplayUI g_displayUi;
 vkstudio::ApplicationManager g_appManager;
+vkstudio::InteractiveDemoController g_demoController;
 
 uint32_t g_lastDiagPushMs = 0;
 bool g_lastSetupOverlayActive = false;
@@ -101,7 +103,8 @@ void setup() {
                          &g_diagnostics,
                          &g_credentialsManager,
                          &g_setupManager,
-                         &g_appManager);
+                         &g_appManager,
+                         &g_demoController);
 
   vkstudio::SetupManagerEvents setupEvents;
   setupEvents.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
@@ -138,6 +141,27 @@ void setup() {
     // Synchronisation RAM uniquement (aucune écriture NVS automatique)
     g_configManager.setActiveConfig(syncedCfg);
   };
+  events.onTranscript = [](const String& text, bool isFinal) {
+    g_demoController.onTranscriptReceived(text, isFinal);
+  };
+  events.onSilence = [](const String& reason) {
+    g_demoController.onSilenceDetected(reason);
+  };
+  events.onCaptureProcessing = []() {
+    g_demoController.onCaptureProcessingStarted();
+  };
+  events.shouldSuppressSpeech = []() {
+    return g_demoController.shouldSuppressAiSpeech();
+  };
+
+  vkstudio::InteractiveDemoCallbacks demoCallbacks;
+  demoCallbacks.onEmitEvent = [](const char* name, std::function<void(JsonObject)> fillData) {
+    g_serialProtocol.emitEvent(name, std::move(fillData));
+  };
+  demoCallbacks.isEnglish = []() {
+    return g_serialProtocol.useEnglishDisplay();
+  };
+  g_demoController.begin(&g_voiceController, &g_displayUi, std::move(demoCallbacks));
 
   g_voiceController.begin(g_configManager.getActiveConfig(),
                           g_credentialsManager.getWifiSsid(),
@@ -173,21 +197,26 @@ void loop() {
 
   // 3. Protocole USB NDJSON non bloquant (toujours actif même sans Wi-Fi ni clés)
   g_serialProtocol.poll();
+  g_demoController.update();
 
   // 4. Interface tactile autonome 320x240 :
   //    - Si Setup / autorisation USB est actif, DisplayUI garde la priorité absolue.
+  //    - Sinon, si une démo interactive (STT / Commandes vocales) possède l'écran, elle gère son rendu.
   //    - Sinon, si l'application active possède l'écran (ex. Quiz), elle gère son propre rendu/tactile.
   //    - Sinon (Assistant personnel), DisplayUI fonctionne à l'identique de la v0.4.1.
   const bool setupOverlayActive = (g_setupManager.getUiState() != vkstudio::SetupUiState::NONE);
   if (g_lastSetupOverlayActive && !setupOverlayActive) {
     g_displayUi.invalidate();
     g_appManager.onDisplayOverlayDismissed();
+    g_demoController.onDisplayOverlayDismissed();
   }
   g_lastSetupOverlayActive = setupOverlayActive;
 
   if (setupOverlayActive) {
     g_displayUi.pollTouch();
     g_displayUi.update(buildCurrentViewModel());
+  } else if (g_demoController.isDisplayActive()) {
+    g_appManager.update();
   } else if (g_appManager.activeAppOwnsDisplay()) {
     g_appManager.update();
   } else {

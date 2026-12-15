@@ -35,34 +35,34 @@ test.describe('VoiceKit Studio v0.7.0 — Application Engine & Quiz (Local Editi
     await page.click('#nav-applications');
     await expect(page.locator('#view-applications')).toBeVisible();
 
-    // Vérifier qu'exactement 2 cartes réelles sont affichées
+    // Vérifier les 5 cartes réelles du catalogue v0.7.1
     const cards = page.locator('.vk-app-card');
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(5);
     await expect(page.locator('.vk-app-card[data-app-id="personal-assistant"] .vk-app-badge')).toContainText('Active');
 
     // Ouvrir la configuration du Quiz interactif
-    await page.click('.vk-app-card[data-app-id="interactive-quiz"] [data-app-action="configure-quiz"]');
+    await page.click('.vk-app-card[data-app-id="interactive-quiz"] [data-app-action="open-interactive-quiz"]');
     await expect(page.locator('#quiz-interactive-sentences')).toBeVisible();
     await expect(page.locator('#quiz-interactive-sentences')).toContainText('Je souhaite faire un quiz de');
     await expect(page.locator('#quiz-interactive-sentences')).not.toContainText('[');
 
     // Essayer le quiz (prévisualisation temporaire)
-    await page.click('#btn-quiz-try');
+    await page.click('#btn-quiz-preview');
     await expect(page.locator('.vk-quiz-topbar .vk-app-badge.is-preview')).toBeVisible();
 
     // Activer le quiz sur le CoreS3 (persistant)
     await page.click('#btn-quiz-activate');
-    await expect(page.locator('.vk-quiz-topbar .vk-app-badge')).toContainText('Actif');
+    await expect(page.locator('.vk-quiz-topbar .vk-app-badge')).toContainText('Active');
 
     // Basculer en anglais et vérifier les phrases interactives EN
     await page.click('#studio-language button[lang="en"]');
     await expect(page.locator('#quiz-interactive-sentences')).toContainText('I want to take a');
-    await expect(page.locator('#btn-quiz-try')).toContainText('Try the quiz');
+    await expect(page.locator('#btn-quiz-preview')).toContainText('Try on my CoreS3');
     await expect(page.locator('#btn-quiz-activate')).toContainText('Activate on my CoreS3');
 
     // Revenir à l'assistant personnel
-    await page.click('#btn-quiz-return-assistant');
-    await page.click('#btn-quiz-back');
+    await page.click('#btn-quiz-stop');
+    await page.click('#btn-example-back');
     await expect(page.locator('.vk-app-card[data-app-id="personal-assistant"] .vk-app-badge')).toContainText('Active');
   });
 
