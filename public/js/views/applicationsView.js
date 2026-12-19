@@ -332,8 +332,14 @@ export function createApplicationsView({
     root.appendChild(renderPedagogyHeader(app, isEnglish));
 
     const demo = state.ttsDemo;
-    const isSpeaking = demo.phase === 'speaking' || Boolean(state.deviceStatus?.audioPlaying);
     const isPreparing = demo.phase === 'preparing';
+    const isWaiting = demo.phase === 'waiting';
+    const isSpeaking = demo.phase === 'speaking';
+    const isUncertain = demo.phase === 'uncertain';
+    const isDemoActive = isPreparing || isWaiting || isSpeaking;
+    const hasConcurrentAudio = !isDemoActive && !isUncertain && Boolean(state.deviceStatus?.audioPlaying);
+    const listenDisabled = isDemoActive || hasConcurrentAudio;
+    const stopDisabled = !isDemoActive && !isUncertain && !hasConcurrentAudio;
 
     // Section 2 — Essayer
     const trySec = el('section', 'vk-example-section vk-example-try');
@@ -426,14 +432,14 @@ export function createApplicationsView({
     const listenBtn = el('button', 'vk-btn vk-btn-primary', tExample('tts.action.listen', isEnglish));
     listenBtn.type = 'button';
     listenBtn.id = 'btn-tts-listen';
-    listenBtn.disabled = isPreparing || isSpeaking;
+    listenBtn.disabled = listenDisabled;
     listenBtn.addEventListener('click', () => onTtsSpeak?.());
     actions.appendChild(listenBtn);
 
     const stopBtn = el('button', 'vk-btn vk-btn-danger', tExample('tts.action.stop', isEnglish));
     stopBtn.type = 'button';
     stopBtn.id = 'btn-tts-stop';
-    stopBtn.disabled = !isSpeaking && !isPreparing;
+    stopBtn.disabled = stopDisabled;
     stopBtn.addEventListener('click', () => onTtsStop?.());
     actions.appendChild(stopBtn);
 
@@ -449,7 +455,13 @@ export function createApplicationsView({
     const statusText =
       demo.error ||
       tExample(`tts.status.${demo.phase || 'idle'}`, isEnglish);
-    const statusBox = el('div', `vk-example-status${demo.error ? ' is-error' : isSpeaking ? ' is-active' : ''}`, statusText);
+    const isErrorStatus = Boolean(demo.error) || isUncertain;
+    const isActiveStatus = isDemoActive || hasConcurrentAudio;
+    const statusBox = el(
+      'div',
+      `vk-example-status${isErrorStatus ? ' is-error' : isActiveStatus ? ' is-active' : ''}`,
+      statusText
+    );
     statusBox.id = 'tts-demo-status';
     trySec.appendChild(statusBox);
 

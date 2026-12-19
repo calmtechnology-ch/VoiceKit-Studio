@@ -58,6 +58,7 @@ import {
 } from './apps/applicationRegistry.js';
 import { createApplicationTransferManager } from './apps/applicationTransfer.js';
 import { tExample } from './apps/examplesI18n.js';
+import { createTtsDemoController } from './apps/ttsDemoController.js';
 import {
   DEFAULT_QUIZ_SETTINGS,
   buildQuizApplicationDefinition,
@@ -534,6 +535,7 @@ const serial = createSerialClient({
       }
       configSync.resetOnDisconnect();
       voicePreview.cancel('CoreS3 déconnecté.');
+      ttsDemoController.cleanup({ reason: 'disconnect' });
       if (setupView) setupView.resetTransientForms();
       if (deviceView) deviceView.resetOnDisconnect();
       if (hadUnsaved) {
@@ -578,6 +580,16 @@ const serial = createSerialClient({
           state.setupStatus = { ...state.setupStatus, wifiConnected: data.wifiConnected };
         }
         renderLiveOnly();
+        if (ttsDemoController.handleEvent('status_changed', data)) {
+          break;
+        }
+        if (
+          state.configuringAppId === TTS_EXAMPLE_APP_ID &&
+          resolveAppView(state).view === APP_VIEWS.APPLICATIONS &&
+          applicationsView
+        ) {
+          applicationsView.render(state);
+        }
         break;
       }
       case 'wifi_changed': {
@@ -625,7 +637,19 @@ const serial = createSerialClient({
         renderLiveOnly();
         break;
       case 'audio_started':
+        if (state.deviceStatus) {
+          state.deviceStatus = { ...state.deviceStatus, audioPlaying: true };
+        }
+        renderLiveOnly();
+        ttsDemoController.handleEvent('audio_started', data);
+        break;
       case 'audio_finished':
+        if (state.deviceStatus) {
+          state.deviceStatus = { ...state.deviceStatus, audioPlaying: false };
+        }
+        renderLiveOnly();
+        ttsDemoController.handleEvent('audio_finished', data);
+        break;
       case 'capture_started':
       case 'capture_finished':
         renderLiveOnly();
@@ -639,6 +663,7 @@ const serial = createSerialClient({
         if (data.message && state.connectionState === 'connected' && state.deviceLoadState === 'ready') {
           showToast('error', sanitizeLogText(data.message), 5500);
         }
+        ttsDemoController.handleEvent('error', data);
         renderAll();
         break;
       case 'setup_changed': {
@@ -741,23 +766,6 @@ const serial = createSerialClient({
         };
         if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
           applicationsView.render(state);
-        }
-        break;
-      case 'audio_started':
-        if (state.configuringAppId === TTS_EXAMPLE_APP_ID) {
-          state.ttsDemo.phase = 'speaking';
-          state.ttsDemo.error = '';
-          if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
-            applicationsView.render(state);
-          }
-        }
-        break;
-      case 'audio_finished':
-        if (state.configuringAppId === TTS_EXAMPLE_APP_ID && state.ttsDemo.phase === 'speaking') {
-          state.ttsDemo.phase = 'done';
-          if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
-            applicationsView.render(state);
-          }
         }
         break;
       case 'stt_level':
@@ -1821,7 +1829,7 @@ function openExampleById(appId) {
 async function leaveCurrentExample() {
   const prevAppId = state.configuringAppId;
   state.configuringAppId = null;
-  state.ttsDemo.phase = 'idle';
+  ttsDemoController.cleanup({ reason: 'leave_example' });
   state.sttDemo.phase = 'idle';
   state.sttDemo.levelPercent = 0;
   state.voiceCommandsDemo.phase = 'idle';
@@ -1843,7 +1851,10 @@ async function leaveCurrentExample() {
   renderAll();
 }
 
-async function applyTemporaryDemoVoiceConfig({ provider, voice, language, volume }) {
+async function applyTemporaryDemoVoiceConfig(
+  { provider, voice, language, volume },
+  { isCancelled = null, wait = null } = {}
+) {
   if (!state.demoSavedAssistantSnapshot && state.appliedConfig) {
     state.demoSavedAssistantSnapshot = cloneConfig(state.appliedConfig);
   }
@@ -1860,14 +1871,54 @@ async function applyTemporaryDemoVoiceConfig({ provider, voice, language, volume
     next.voice = getDefaultVoiceForProvider(next.provider);
   }
   const resp = await serial.applyConfig(next);
+  if (typeof isCancelled === 'function' && isCancelled()) {
+    return;
+  }
   if (!resp?.ok) {
     throw new Error(resp?.message || 'Unable to apply temporary voice settings.');
   }
   if (resp.data?.async) {
     // Brief wait for provider/voice session to settle before speaking or listening
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    if (typeof wait === 'function') {
+      await wait(1200);
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
   }
 }
+
+const ttsDemoController = createTtsDemoController({
+  serial,
+  getState: () => state,
+  isOnTtsView: () =>
+    state.configuringAppId === TTS_EXAMPLE_APP_ID &&
+    resolveAppView(state).view === APP_VIEWS.APPLICATIONS,
+  applyTemporaryConfig: applyTemporaryDemoVoiceConfig,
+  onRender: () => {
+    if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
+      applicationsView.render(state);
+    } else {
+      renderAll();
+    }
+  },
+  onSyncAudioPlaying: (playing) => {
+    if (state.deviceStatus) {
+      state.deviceStatus = { ...state.deviceStatus, audioPlaying: Boolean(playing) };
+    }
+  },
+  onSyncDeviceStatus: (ds) => {
+    if (!ds || typeof ds !== 'object') return;
+    const normalizedProv = normalizeProvider(ds.provider);
+    state.deviceStatus = {
+      ...(state.deviceStatus || {}),
+      ...ds,
+      ...(normalizedProv ? { provider: normalizedProv } : {}),
+    };
+  },
+  onToast: (tone, msg, dur) => showToast(tone, msg, dur),
+  onLog: (level, source, msg) => state.diagnosticsManager.addLog(level, source, msg),
+  translate: (key) => tExample(key, document.documentElement.lang === 'en'),
+});
 
 function handleEditTtsField(item, anchor) {
   openApplicationFieldEditor(item, anchor, (nextVal) => {
@@ -1891,51 +1942,15 @@ function handleEditTtsField(item, anchor) {
 }
 
 async function handleTtsSpeak() {
-  const en = document.documentElement.lang === 'en';
-  const text = String(state.ttsDemo.text || '').trim();
-  if (!text) {
-    state.ttsDemo.error = tExample('tts.error.empty', en);
-    renderAll();
-    return;
-  }
-  if (state.connectionState !== 'connected') {
-    state.ttsDemo.error = tExample('tts.error.disconnected', en);
-    renderAll();
-    return;
-  }
-  state.ttsDemo.error = '';
-  state.ttsDemo.phase = 'preparing';
-  renderAll();
-  try {
-    await applyTemporaryDemoVoiceConfig({
-      provider: state.ttsDemo.provider,
-      voice: state.ttsDemo.voice,
-      language: state.ttsDemo.language,
-      volume: state.ttsDemo.volume,
-    });
-    const resp = await serial.testVoice(text);
-    if (!resp?.ok) {
-      throw new Error(resp?.message || 'TTS error');
-    }
-    state.ttsDemo.phase = 'speaking';
-  } catch (err) {
-    state.ttsDemo.phase = 'idle';
-    state.ttsDemo.error = err.message || 'TTS error';
-    showToast('error', state.ttsDemo.error, 5000);
-  }
-  renderAll();
+  await ttsDemoController.speak();
 }
 
 async function handleTtsStop() {
-  if (state.connectionState === 'connected') {
-    await serial.stop().catch(() => {});
-  }
-  state.ttsDemo.phase = 'stopped';
-  state.ttsDemo.error = '';
-  renderAll();
+  await ttsDemoController.stop();
 }
 
 function handleTtsReset() {
+  ttsDemoController.cleanup({ reason: 'reset' });
   syncDemoDefaultsFromAssistant();
   state.ttsDemo._initialized = true;
   renderAll();

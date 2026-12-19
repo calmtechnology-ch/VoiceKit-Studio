@@ -1,5 +1,21 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.1.2] - 2026-12-19
+
+### Corrigé (Fin de lecture TTS « Faire parler le CoreS3 » — QUICK-02B)
+- **Traitement accessible des événements audio (`public/js/app.js`)** :
+  - Suppression des cas `case 'audio_started'` et `case 'audio_finished'` dupliqués dans le `switch` de `onEvent`, qui rendaient inaccessibles les mises à jour de la démo TTS.
+  - Synchronisation immédiate de `state.deviceStatus.audioPlaying` sur `audio_started` (`true`) et `audio_finished` (`false`), tout en préservant `renderLiveOnly()`, les événements de capture, `configSync` et `voicePreview`.
+- **Contrôleur de cycle de vie TTS et récupération bornée (`public/js/apps/ttsDemoController.js`, `public/js/views/applicationsView.js`, `public/js/apps/examplesI18n.js`)** :
+  - Identifiant local d'essai monotone invalidant promesses, réponses tardives et minuteries obsolètes (aucun identifiant inventé dans le protocole USB).
+  - La réponse positive à `test_voice` place l'essai en attente (`waiting`) jusqu'à confirmation réelle (`audio_started` ou `audioPlaying === true`), sans jamais forcer `speaking` ni écraser une fin ou un `STOP` déjà traité.
+  - Prévention du double lancement ; `STOP` disponible en préparation, en attente et en lecture, empêchant tout départ différé après `apply_config`.
+  - Récupération bornée via `get_status` frais en cas de perte d'événement (`startCheckDelayMs=3000`, `startPollIntervalMs=2000`, `startTimeoutMs=12000`, `finishPollDelayMs=4000`, `finishPollIntervalMs=2500`, `maxStatusErrors=2`, `maxSpeakingDurationMs=180000`) sans jamais simuler une fin réussie sur timeout fixe ni tronquer une longue phrase confirmée active (`audioPlaying === true`).
+  - Nettoyage complet des temporisations à la fin, à l'arrêt, à l'erreur, à la sortie de fiche et à la déconnexion ; aucune commande `save_config` pendant la démo.
+- **Tests et versioning** :
+  - Ajout de `tests/v0712-tts-demo.test.mjs` (8 tests unitaires) et `tests/e2e/studio-v0712.spec.mjs` (7 tests Playwright couvrant 3 phrases de suite sans `get_status`, ancien `audioPlaying=true`, ordre inversé, `STOP`, fin perdue, lecture longue/panne, sortie et reconnexion).
+  - Version affichée `v0.7.1.2` dans les éditions locale et statique (`package.json` / `package-lock.json` en `0.7.1+2`). Firmware CoreS3 `v0.5.1` et `VoiceKit v0.6.7.2` inchangés : aucun reflashage requis.
+
 ## [0.7.1.1] - 2026-12-19
 
 ### Corrigé (Éditeurs interactifs Applications — TTS, STT et Quiz)

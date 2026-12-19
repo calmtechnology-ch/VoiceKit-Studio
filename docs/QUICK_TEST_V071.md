@@ -1,8 +1,8 @@
-# Quick Hardware Test Plan — VoiceKit Studio v0.7.1
+# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.2
 
 > **Target Hardware:** M5Stack CoreS3 (USB-C data cable + 2.4 GHz Wi-Fi + valid Gemini or OpenAI API key)  
 > **Firmware Required:** Generic Firmware `v0.5.1` (`firmware-packages/generic/voicekit-studio-v0.5.1-generic`)  
-> **Studio Version:** `v0.7.1` (Local Edition or Web Edition)
+> **Studio Version:** `v0.7.1.2` (Local Edition or Web Edition — no reflash required)
 
 ---
 
@@ -12,6 +12,7 @@
 |---|---|---|
 | `QUICK-01` | Catalogue & Navigation | NON TESTÉ |
 | `QUICK-02` | Synthèse vocale (TTS) | NON TESTÉ |
+| `QUICK-02B` | Fin automatique TTS, STOP et reprise (v0.7.1.2) | NON TESTÉ |
 | `QUICK-03` | Reconnaissance vocale (STT) | NON TESTÉ |
 | `QUICK-04` | Commandes vocales | NON TESTÉ |
 | `QUICK-05` | Code source (Voir le code) | NON TESTÉ |
@@ -47,6 +48,22 @@
   - The CoreS3 speaks the typed sentence clearly on its built-in speaker.
   - Changing the voice works without rebooting.
   - `STOP` interrupts speech immediately, and subsequent playback works cleanly.
+- **Status:** `NON TESTÉ`
+
+---
+
+## QUICK-02B — Fin automatique TTS, STOP et reprise (v0.7.1.2)
+
+- **Actions:**
+  1. Recharger l’édition locale avec `Ctrl+F5`, vérifier `v0.7.1.2` et reconnecter le CoreS3 si nécessaire (aucun reflashage).
+  2. Ouvrir `Applications` → `Faire parler le CoreS3` → `Essayer`.
+  3. Avec les mêmes réglages (ex. OpenAI, Ballad, français (France), 81 %), faire lire trois fois de suite : « Bonjour Philippe, le CoreS3 termine cette phrase et je peux relancer la lecture. ». Attendre chaque fois le retour automatique du bouton `Écouter` sans toucher `STOP`.
+  4. Lancer une phrase plus longue, interrompre avec `STOP` en pleine parole, puis relancer `Écouter` et laisser finir.
+  5. Revenir à `Mon assistant` et vérifier le profil permanent (`Oscar`, `OpenAI`, `Echo`, `français (Suisse)`, `81 %`).
+- **Expected Result:**
+  - Après chacune des trois lectures, le bouton `Écouter` redevient actif automatiquement, `STOP` se désactive et le statut indique la fin de lecture sans redémarrage.
+  - `STOP` interrompt la parole et libère l’interface ; la reprise suivante joue le son et débloque automatiquement `Écouter` à la fin.
+  - Le profil permanent `Oscar` (`OpenAI`, `Echo`, `français (Suisse)`, `81 %`) est intégralement préservé.
 - **Status:** `NON TESTÉ`
 
 ---

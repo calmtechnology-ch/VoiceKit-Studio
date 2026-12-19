@@ -83,7 +83,7 @@ test.describe('VoiceKit Studio v0.7.1.1 — Non-régression éditeurs Applicatio
 
     await page.goto('/');
     await expect(page.locator('#header-nav')).toBeVisible();
-    await expect(page.locator('#vk-footer-edition')).toContainText('v0.7.1.1');
+    await expect(page.locator('#vk-footer-edition')).toContainText('v0.7.1.2');
     await expect(page.locator('#studio-phrase')).toContainText('Oscar');
     await expect(page.locator('#studio-phrase')).toContainText('81 %');
 

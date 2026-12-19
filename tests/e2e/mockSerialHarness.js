@@ -138,6 +138,7 @@ export function createMockSerialInitScript() {
         commandDelays: Object.assign({}, spec.commandDelays || {}),
         failCommands: Object.assign({}, spec.failCommands || {}),
         autoVoiceTransitions: spec.autoVoiceTransitions !== false,
+        testVoiceBehavior: spec.testVoiceBehavior || 'normal',
       };
 
       const commands = [];
@@ -296,6 +297,68 @@ export function createMockSerialInitScript() {
               return;
             }
             case 'test_voice': {
+              const mode = typeof cfg.testVoiceBehavior === 'string'
+                ? { type: cfg.testVoiceBehavior }
+                : (cfg.testVoiceBehavior || { type: 'normal' });
+
+              if (mode.type === 'events_before_ok') {
+                cfg.deviceStatus.state = 'SPEAKING';
+                cfg.deviceStatus.audioPlaying = true;
+                emitEvent('audio_started', { state: 'SPEAKING' });
+                emitEvent('status_changed', { ...cfg.deviceStatus });
+                setTimeout(() => {
+                  if (!portOpen) return;
+                  cfg.deviceStatus.state = 'READY';
+                  cfg.deviceStatus.audioPlaying = false;
+                  emitEvent('audio_finished', { state: 'READY' });
+                  emitEvent('status_changed', { ...cfg.deviceStatus });
+                  setTimeout(() => {
+                    if (!portOpen) return;
+                    sendOk(id, 'test_voice', { accepted: true, async: true });
+                  }, mode.okDelayMs ?? 60);
+                }, mode.finishDelayMs ?? 40);
+                return;
+              }
+
+              if (mode.type === 'finish_without_start') {
+                sendOk(id, 'test_voice', { accepted: true, async: true });
+                setTimeout(() => {
+                  if (!portOpen) return;
+                  cfg.deviceStatus.state = 'READY';
+                  cfg.deviceStatus.audioPlaying = false;
+                  emitEvent('audio_finished', { state: 'READY' });
+                }, mode.finishDelayMs ?? 50);
+                return;
+              }
+
+              if (mode.type === 'no_status_after_finish') {
+                sendOk(id, 'test_voice', { accepted: true, async: true });
+                cfg.deviceStatus.state = 'SPEAKING';
+                cfg.deviceStatus.audioPlaying = true;
+                emitEvent('audio_started', { state: 'SPEAKING' });
+                emitEvent('status_changed', { ...cfg.deviceStatus });
+                setTimeout(() => {
+                  if (!portOpen) return;
+                  // Intentionnel : ne pas envoyer status_changed(audioPlaying: false)
+                  emitEvent('audio_finished', { state: 'READY' });
+                }, mode.finishDelayMs ?? 80);
+                return;
+              }
+
+              if (mode.type === 'hang_after_start') {
+                sendOk(id, 'test_voice', { accepted: true, async: true });
+                cfg.deviceStatus.state = 'SPEAKING';
+                cfg.deviceStatus.audioPlaying = true;
+                emitEvent('audio_started', { state: 'SPEAKING' });
+                emitEvent('status_changed', { ...cfg.deviceStatus });
+                return;
+              }
+
+              if (mode.type === 'no_start_events') {
+                sendOk(id, 'test_voice', { accepted: true, async: true });
+                return;
+              }
+
               sendOk(id, 'test_voice', { started: true });
               cfg.deviceStatus.state = 'SPEAKING';
               cfg.deviceStatus.audioPlaying = true;
@@ -307,7 +370,7 @@ export function createMockSerialInitScript() {
                 cfg.deviceStatus.audioPlaying = false;
                 emitEvent('audio_finished', { state: 'READY' });
                 emitEvent('status_changed', { ...cfg.deviceStatus });
-              }, 120);
+              }, mode.finishDelayMs ?? 120);
               return;
             }
             case 'scan_wifi': {
@@ -624,6 +687,16 @@ export function createMockSerialInitScript() {
         if (!dev) return;
         if (!spec) delete dev.cfg.failCommands[cmd];
         else dev.cfg.failCommands[cmd] = spec;
+      },
+      setCommandDelay(cmd, ms, idx) {
+        const dev = getTargetDevice(idx);
+        if (!dev) return;
+        if (!ms) delete dev.cfg.commandDelays[cmd];
+        else dev.cfg.commandDelays[cmd] = Number(ms);
+      },
+      setTestVoiceBehavior(behavior, idx) {
+        const dev = getTargetDevice(idx);
+        if (dev) dev.cfg.testVoiceBehavior = behavior || 'normal';
       },
       setPortBusy(busy, idx) {
         const dev = getTargetDevice(idx);

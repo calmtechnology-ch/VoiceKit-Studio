@@ -40,12 +40,20 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.action.reset': 'Réinitialiser',
     'tts.status.idle': 'Prêt à prononcer votre texte sur le haut-parleur du CoreS3.',
     'tts.status.preparing': 'Application des paramètres vocaux sur le CoreS3...',
+    'tts.status.waiting': 'Démarrage de la lecture vocale sur le CoreS3...',
     'tts.status.speaking': 'Lecture vocale en cours sur le haut-parleur du CoreS3...',
     'tts.status.done': 'Lecture terminée. Vous pouvez relancer immédiatement.',
     'tts.status.stopped': 'Lecture interrompue.',
+    'tts.status.uncertain':
+      'Impossible de confirmer la fin de lecture sur le CoreS3. Vous pouvez cliquer sur STOP ou relancer Écouter.',
     'tts.error.empty': 'Veuillez saisir un texte à faire prononcer.',
     'tts.error.disconnected': 'Connectez votre CoreS3 en USB pour écouter la synthèse vocale.',
     'tts.error.noKey': 'Aucune clé API n’est configurée sur le CoreS3 pour ce fournisseur.',
+    'tts.error.failed': 'Impossible de lancer la synthèse vocale sur le CoreS3.',
+    'tts.error.startUncertain':
+      'Le démarrage vocal n’a pas été confirmé par le CoreS3. Vous pouvez cliquer sur STOP ou relancer Écouter.',
+    'tts.error.finishUncertain':
+      'Impossible de confirmer la fin de lecture sur le CoreS3. Vous pouvez cliquer sur STOP ou relancer Écouter.',
     'editor.noOptions': 'Aucune option disponible pour le moment. Fermez cette fenêtre pour revenir à la configuration.',
 
     // Application 2 — STT
@@ -158,12 +166,20 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.action.reset': 'Reset',
     'tts.status.idle': 'Ready to speak your text on the CoreS3 speaker.',
     'tts.status.preparing': 'Applying voice settings on the CoreS3...',
+    'tts.status.waiting': 'Starting speech playback on the CoreS3...',
     'tts.status.speaking': 'Speaking on the CoreS3 speaker...',
     'tts.status.done': 'Playback finished. You can play again immediately.',
     'tts.status.stopped': 'Playback stopped.',
+    'tts.status.uncertain':
+      'Could not confirm playback completion on the CoreS3. You can click STOP or try Listen again.',
     'tts.error.empty': 'Please enter text for the CoreS3 to speak.',
     'tts.error.disconnected': 'Connect your CoreS3 over USB to test speech synthesis.',
     'tts.error.noKey': 'No API key is configured on the CoreS3 for this provider.',
+    'tts.error.failed': 'Unable to start speech synthesis on the CoreS3.',
+    'tts.error.startUncertain':
+      'Speech start was not confirmed by the CoreS3. You can click STOP or try Listen again.',
+    'tts.error.finishUncertain':
+      'Could not confirm playback completion on the CoreS3. You can click STOP or try Listen again.',
     'editor.noOptions': 'No options are currently available. Close this dialog to return to the configuration.',
 
     // Application 2 — STT
