@@ -15,6 +15,16 @@ enum class DemoCaptureMode : uint8_t {
   VOICE_COMMAND
 };
 
+enum class SttUiState : uint8_t {
+  READY = 0,
+  LISTENING,
+  ANALYZING,
+  DONE,
+  CANCELLED,
+  SILENCE,
+  ERROR
+};
+
 struct LocalCommandMatch {
   bool recognized = false;
   String command;
@@ -85,6 +95,8 @@ class InteractiveDemoController {
   InteractiveDemoCallbacks callbacks_;
 
   DemoCaptureMode captureMode_ = DemoCaptureMode::NONE;
+  DemoCaptureMode lastCaptureMode_ = DemoCaptureMode::STT_ONLY;
+  SttUiState uiState_ = SttUiState::READY;
   bool displayActive_ = false;
   bool waitingForFinal_ = false;
   bool sttUiDirty_ = false;

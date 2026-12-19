@@ -1,5 +1,22 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.1.4] - 2026-12-19
+
+### Corrigé (Rendu embarqué STT sur M5Stack CoreS3 — QUICK-03A)
+- **Réinitialisation complète de l'état graphique et isolation des styles (`firmware/src/InteractiveDemoController.cpp`, `firmware/include/InteractiveDemoController.h`, `firmware/src/DisplayUI.cpp`, `firmware/src/QuizView.cpp`)** :
+  - Correction de l'héritage de `M5.Display.setTextSize(3)` laissé par `DisplayUI::drawMainButton()` (qui agrandissait `Font2` à 48 px de haut pour un interligne figé de 18 px, provoquant chevauchements, effacements de lignes et collision titre/badge).
+  - Application explicite avant chaque mesure et dessin (`applyDemoTextStyle`) : police, taille `1.0f × 1.0f`, ancrage, couleurs, `setTextWrap(false, false)`, `setTextPadding(0)` et zone de découpage.
+  - Restauration systématique d'un état compatible (`Font0`, taille `1.0f`, `top_left`, `padding 0`, `clearClipRect()`, sans modifier la rotation) après chaque rendu et dans `exitDemo()`, plus garde-fou `setFont(&fonts::Font0)` dans `DisplayUI` et `QuizView`.
+- **Police UTF-8 française dédiée et mise en page déterministe (`firmware/include/SttFont.h`, `firmware/include/SttTextLayout.h`)** :
+  - Ajout de deux polices bitmap compactes `lgfx::GFXfont` avec `EncodeRange` issues de **Liberation Sans Regular** (SIL Open Font License 1.1, ~9 Ko Flash au total) : `kSttFontUi14` (en-tête, badge, bandeau commandes) et `kSttFontBody18` (transcription dans la carte), couvrant ASCII, Latin-1 complet (`à â ç é è ê ë î ï ô ù û ü É À`…), `Œ/œ`, apostrophes et guillemets typographiques (`‘ ’ “ ” « »`), tirets, `…` et `€`.
+  - Moteur de mise en page UTF-8 pur C++ (`SttTextLayout.h`) : découpage aux frontières de mots puis de codepoints UTF-8 (jamais au milieu d'un caractère multi-octets), respect des sauts de ligne `\n`, replis locaux non destructifs (sans modifier `finalText_` / `interimText_`), troncature mesurée avec `...` uniquement si nécessaire, et régions strictement disjointes (`En-tête 0..319 × 0..39`, `Carte 10..309 × 44..199`, `Texte 20..299 × 54..189`, `Niveau micro 20..299 × 212..221`).
+  - Mesure dynamique du badge depuis le bord droit avec marges internes et réserve d'au moins 8 px avant le titre ; libellés d'état réels FR/EN (« Prêt », « Écoute », « Analyse », « Terminé », « Annulé », « Silence », « Erreur ») et effacement de l'ancien résultat après annulation, silence ou erreur.
+  - Mise à jour isolée de la barre de niveau micro pendant l'écoute uniquement, sans repeindre la transcription.
+- **Tests, firmware générique et versioning** :
+  - Ajout des tests C++ natifs `tests/cpp/test_stt_layout.cpp` (mesure réelle sur les glyphes `SttFont.h`, phrases de référence, accents, apostrophe typographique, UTF-8 invalide, tailles héritées 1/2/3, collisions titre/badge FR/EN) et de `tests/v0714-stt-display.test.mjs`.
+  - Passage du firmware générique de `v0.5.1` à `v0.5.2` (`firmware-packages/generic/voicekit-studio-v0.5.2-generic`, sans secrets, partitionnement et NVS préservés, `VoiceKit v0.6.7.2` inchangé).
+  - Version affichée `v0.7.1.4` dans les éditions locale et statique (`package.json` / `package-lock.json` en `0.7.1+4`).
+
 ## [0.7.1.3] - 2026-12-19
 
 ### Corrigé (Changement de voix TTS et écoute en un seul clic — QUICK-02C)

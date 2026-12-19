@@ -1,8 +1,8 @@
-# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.3
+# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.4
 
 > **Target Hardware:** M5Stack CoreS3 (USB-C data cable + 2.4 GHz Wi-Fi + valid Gemini or OpenAI API key)  
-> **Firmware Required:** Generic Firmware `v0.5.1` (`firmware-packages/generic/voicekit-studio-v0.5.1-generic`)  
-> **Studio Version:** `v0.7.1.3` (Local Edition or Web Edition — no reflash required)
+> **Firmware Required:** Generic Firmware `v0.5.2` (`firmware-packages/generic/voicekit-studio-v0.5.2-generic`)  
+> **Studio Version:** `v0.7.1.4` (Local Edition or Web Edition — firmware update to `v0.5.2` required for QUICK-03A, NVS configuration preserved)
 
 ---
 
@@ -14,7 +14,8 @@
 | `QUICK-02` | Synthèse vocale (TTS) | NON TESTÉ |
 | `QUICK-02B` | Fin automatique TTS, STOP et reprise (v0.7.1.2) | PASS |
 | `QUICK-02C` | Changement de voix et écoute en un clic (v0.7.1.3) | NON TESTÉ |
-| `QUICK-03` | Reconnaissance vocale (STT) | NON TESTÉ |
+| `QUICK-03A` | Lisibilité de la transcription STT et accents sur CoreS3 (v0.7.1.4 / fw v0.5.2) | NON TESTÉ |
+| `QUICK-03B` | Détection locale du silence STT (étape séparée) | NON TESTÉ |
 | `QUICK-04` | Commandes vocales | NON TESTÉ |
 | `QUICK-05` | Code source (Voir le code) | NON TESTÉ |
 | `QUICK-06` | Non-régression (Assistant & Quiz) | NON TESTÉ |
@@ -85,16 +86,24 @@
 
 ---
 
-## QUICK-03 — Reconnaissance vocale (STT)
+## QUICK-03A — Lisibilité de la transcription sur CoreS3 (v0.7.1.4 / firmware v0.5.2)
 
 - **Actions:**
-  1. Open `Afficher ce que je dis`.
-  2. Click `Parler`, speak a clear sentence into the CoreS3 microphone, then click `Terminer`.
-  3. Observe the sound level bar, the CoreS3 screen, and the transcription in Studio.
-  4. Click `Parler` again, remain completely silent for 2–3 seconds, then click `Terminer`.
+  1. Mettre à jour le firmware générique vers `v0.5.2` depuis `Mon CoreS3` → `Maintenance et mises à jour` (préserve la configuration NVS), puis confirmer `v0.5.2` dans `Mon CoreS3` et vérifier `Oscar`, `OpenAI`, `Echo`, `français (Suisse)`, `81 %`.
+  2. Ouvrir `Applications` → `Afficher ce que je dis` → `Essayer`. Cliquer sur `Parler`, prononcer « Bonjour, je m'appelle Philippe et j'habite à Genève. », puis `Terminer`.
+  3. Comparer le texte reçu sur PC et celui affiché sur l'écran 320 × 240 du CoreS3. Vérifier spécialement le `à`, le `è` de `Genève`, le titre (`Dictée vocale`), le badge (`Terminé`) et l'absence de chevauchement. Photographier l'écran final.
+  4. Faire une seconde capture courte « À bientôt. » et vérifier l'absence de résidus de la phrase précédente ainsi que la réaction de la barre de niveau sonore.
 - **Expected Result:**
-  - Spoken sentence is captured by the CoreS3 microphone and transcribed accurately in Studio and on the CoreS3 screen.
-  - Silent recording is rejected locally with an explicit silence message (no hallucinated text).
+  - Le texte affiché sur le CoreS3 correspond exactement au texte reçu sur PC, accents compris, sans superposition, troncature ni glyphe manquant.
+  - Le titre et le badge ne se recouvrent jamais ; aucun résidu de la capture précédente n'apparaît lors de la seconde capture.
+- **Status:** `NON TESTÉ`
+
+## QUICK-03B — Détection locale du silence STT (étape séparée)
+
+- **Actions:**
+  1. Depuis `Afficher ce que je dis`, cliquer sur `Parler`, rester complètement silencieux 2–3 secondes, puis cliquer sur `Terminer`.
+- **Expected Result:**
+  - L'enregistrement silencieux est rejeté localement avec un message explicite (« Aucune parole détectée (silence) »), sans réafficher une ancienne transcription ni halluciner de texte.
 - **Status:** `NON TESTÉ`
 
 ---

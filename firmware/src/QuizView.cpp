@@ -194,6 +194,9 @@ void QuizView::render(const QuizViewState& state) {
   renderedOnce_ = true;
 
   M5.Display.startWrite();
+  M5.Display.clearClipRect();
+  M5.Display.setFont(&fonts::Font0);
+  M5.Display.setTextPadding(0);
   switch (state.screen) {
     case QuizScreen::HOME:
       renderHome(state);

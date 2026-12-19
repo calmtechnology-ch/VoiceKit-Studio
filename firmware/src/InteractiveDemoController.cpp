@@ -1,5 +1,9 @@
 #include "InteractiveDemoController.h"
+#include "SttFont.h"
+#include "SttTextLayout.h"
 #include <M5Unified.h>
+#include <algorithm>
+#include <string>
 
 namespace vkstudio {
 
@@ -13,48 +17,73 @@ constexpr uint32_t kLevelEmitIntervalMs = 150;
 constexpr uint32_t kRmsBarDrawIntervalMs = 100;
 
 constexpr uint16_t kColorBg = 0x0842;
+constexpr uint16_t kColorHeader = 0x1082;
 constexpr uint16_t kColorCard = 0x10A4;
+constexpr uint16_t kColorCardBorder = 0x39E7;
 constexpr uint16_t kColorAccent = 0xB7E0;  // Yellow-green Studio accent
 constexpr uint16_t kColorListen = 0xE186;
-constexpr uint16_t kColorTranscribe = 0x05BF;
+constexpr uint16_t kColorAnalyze = 0x05BF;
 constexpr uint16_t kColorOk = 0x2689;
+constexpr uint16_t kColorMutedBadge = 0x8C71;
+constexpr uint16_t kColorError = 0xE9A7;
+constexpr uint16_t kColorStatusText = 0xCE79;
+constexpr uint16_t kColorBarTrack = 0x2104;
 
-void drawWrappedText(const String& text, int x, int y, int maxWidth, int maxLines, uint16_t color, uint16_t bg) {
-  M5.Display.setTextDatum(TL_DATUM);
-  M5.Display.setFont(&fonts::Font2);
-  M5.Display.setTextColor(color, bg);
-
-  String remaining = text;
-  remaining.trim();
-  int lineIdx = 0;
-  const int lineH = 18;
-
-  while (!remaining.isEmpty() && lineIdx < maxLines) {
-    int cut = remaining.length();
-    if (M5.Display.textWidth(remaining) > maxWidth) {
-      cut = 0;
-      int lastSpace = -1;
-      for (int i = 1; i <= (int)remaining.length(); ++i) {
-        if (remaining[i - 1] == ' ') lastSpace = i - 1;
-        if (M5.Display.textWidth(remaining.substring(0, i)) > maxWidth) {
-          cut = (lastSpace > 0) ? lastSpace : (i - 1);
-          break;
-        }
-      }
-      if (cut <= 0) cut = 1;
-    }
-    String line = remaining.substring(0, cut);
-    line.trim();
-    if (lineIdx == maxLines - 1 && cut < (int)remaining.length()) {
-      if (line.length() > 3) {
-        line = line.substring(0, line.length() - 3) + "...";
-      }
-    }
-    M5.Display.drawString(line, x, y + lineIdx * lineH);
-    remaining = remaining.substring(cut);
-    remaining.trim();
-    lineIdx++;
+// Explicitly configure all text graphics state before measuring or drawing.
+// Prevents inherited setTextSize(2/3), datum, wrap, padding, or clip leaks.
+void applyDemoTextStyle(const lgfx::IFont* font,
+                        textdatum_t datum,
+                        uint16_t fgColor,
+                        uint16_t bgColor,
+                        bool opaqueBg = false) {
+  M5.Display.clearClipRect();
+  M5.Display.setFont(font);
+  M5.Display.setTextSize(1.0f, 1.0f);
+  M5.Display.setTextDatum(datum);
+  M5.Display.setTextWrap(false, false);
+  M5.Display.setTextPadding(0);
+  if (opaqueBg) {
+    M5.Display.setTextColor(fgColor, bgColor);
+  } else {
+    M5.Display.setTextColor(fgColor);
   }
+}
+
+// Restore a compatible baseline state for DisplayUI and QuizView without changing rotation.
+void restoreCompatibleDisplayState() {
+  M5.Display.clearClipRect();
+  M5.Display.setFont(&fonts::Font0);
+  M5.Display.setTextSize(1.0f, 1.0f);
+  M5.Display.setTextDatum(top_left);
+  M5.Display.setTextWrap(true, false);
+  M5.Display.setTextPadding(0);
+}
+
+void drawWrappedTextInRect(const String& text, const stt_layout::Rect& rect, uint16_t color) {
+  applyDemoTextStyle(&stt_fonts::kSttFontBody18, top_left, color, kColorCard, false);
+
+  const int measuredFontH = static_cast<int>(M5.Display.fontHeight());
+  const int fontH = std::max(measuredFontH, stt_fonts::kBody18BBoxHeight);
+  auto measureWidth = [](const std::string& s) -> int {
+    return static_cast<int>(M5.Display.textWidth(s.c_str()));
+  };
+
+  const stt_layout::WrappedTextLayout layout = stt_layout::layoutWrappedText(
+      std::string(text.c_str()),
+      rect.w,
+      rect.h,
+      fontH,
+      stt_layout::kBodyLineGap,
+      measureWidth);
+
+  M5.Display.setClipRect(rect.x, rect.y, rect.w, rect.h);
+  for (size_t i = 0; i < layout.lines.size(); ++i) {
+    const int lineY = rect.y + static_cast<int>(i) * layout.lineHeight;
+    if (!layout.lines[i].empty()) {
+      M5.Display.drawString(layout.lines[i].c_str(), rect.x, lineY);
+    }
+  }
+  M5.Display.clearClipRect();
 }
 
 }  // namespace
@@ -101,6 +130,8 @@ bool InteractiveDemoController::startStt(uint32_t maxDurationMs,
   voiceController_->setTemporaryMicTimeoutMs(maxDurationMs);
 
   captureMode_ = mode;
+  lastCaptureMode_ = mode;
+  uiState_ = SttUiState::LISTENING;
   maxDurationMs_ = maxDurationMs;
   captureStartedMs_ = millis();
   processingStartedMs_ = 0;
@@ -110,10 +141,11 @@ bool InteractiveDemoController::startStt(uint32_t maxDurationMs,
   waitingForFinal_ = false;
   interimText_ = "";
   finalText_ = "";
-  statusMessage_ = isEnglish() ? "Listening on CoreS3 microphone..." : "Ecoute sur le micro du CoreS3...";
+  statusMessage_ = isEnglish() ? "Listening on CoreS3 microphone..." : "Écoute sur le micro du CoreS3...";
 
   if (!voiceController_->startCapture(outErrorCode, outErrorMessage)) {
     captureMode_ = DemoCaptureMode::NONE;
+    uiState_ = SttUiState::ERROR;
     voiceController_->restoreMicTimeoutMs();
     return false;
   }
@@ -145,7 +177,10 @@ void InteractiveDemoController::cancelStt() {
   waitingForFinal_ = false;
   voiceController_->restoreMicTimeoutMs();
   voiceController_->cancelCapture();
-  statusMessage_ = isEnglish() ? "Cancelled" : "Annule";
+  finalText_ = "";
+  interimText_ = "";
+  uiState_ = SttUiState::CANCELLED;
+  statusMessage_ = isEnglish() ? "Cancelled" : "Annulé";
   if (prev != DemoCaptureMode::NONE) {
     const char* modeStr = (prev == DemoCaptureMode::VOICE_COMMAND) ? "voice_command" : "stt";
     emitEvent("stt_result", [modeStr](JsonObject d) {
@@ -169,8 +204,10 @@ void InteractiveDemoController::exitDemo() {
       voiceController_->cancelCapture();
     }
   }
+  uiState_ = SttUiState::READY;
   if (displayActive_) {
     displayActive_ = false;
+    restoreCompatibleDisplayState();
     if (displayUi_) {
       displayUi_->invalidate();
     }
@@ -193,7 +230,8 @@ void InteractiveDemoController::onCaptureProcessingStarted() {
   if (captureMode_ == DemoCaptureMode::NONE) return;
   waitingForFinal_ = true;
   processingStartedMs_ = millis();
-  statusMessage_ = isEnglish() ? "Transcribing..." : "Transcription en cours...";
+  uiState_ = SttUiState::ANALYZING;
+  statusMessage_ = isEnglish() ? "Analyzing..." : "Analyse en cours...";
   sttUiDirty_ = true;
 }
 
@@ -242,7 +280,8 @@ void InteractiveDemoController::finalizeSttSuccess(const String& transcript) {
   uint32_t durationMs = millis() - captureStartedMs_;
   finalText_ = transcript;
   interimText_ = "";
-  statusMessage_ = isEnglish() ? "Transcription ready" : "Transcription terminee";
+  uiState_ = SttUiState::DONE;
+  statusMessage_ = isEnglish() ? "Transcription ready" : "Transcription terminée";
 
   const char* modeStr = (mode == DemoCaptureMode::VOICE_COMMAND) ? "voice_command" : "stt";
   emitEvent("stt_result", [transcript, modeStr, durationMs, this](JsonObject d) {
@@ -296,8 +335,12 @@ void InteractiveDemoController::finalizeSttFailure(const char* reason, const Str
   }
 
   uint32_t durationMs = millis() - captureStartedMs_;
-  statusMessage_ = (strcmp(reason, "SILENCE") == 0)
-                       ? (isEnglish() ? "No speech detected (silence)" : "Aucune parole detectee (silence)")
+  const bool isSilence = (strcmp(reason, "SILENCE") == 0);
+  finalText_ = "";
+  interimText_ = "";
+  uiState_ = isSilence ? SttUiState::SILENCE : SttUiState::ERROR;
+  statusMessage_ = isSilence
+                       ? (isEnglish() ? "No speech detected (silence)" : "Aucune parole détectée (silence)")
                        : message;
   sttUiDirty_ = true;
   renderSttScreen();
@@ -350,11 +393,14 @@ void InteractiveDemoController::update() {
       }
       if (displayActive_ && now - lastRmsBarDrawMs_ >= kRmsBarDrawIntervalMs) {
         lastRmsBarDrawMs_ = now;
-        int barW = (int)((rms > 3000 ? 3000 : rms) * 280 / 3000);
+        const auto& bar = stt_layout::kMicBarRect;
+        const int barW = static_cast<int>((rms > 3000 ? 3000 : rms) * bar.w / 3000);
         M5.Display.startWrite();
-        M5.Display.fillRect(20, 210, barW, 8, kColorAccent);
-        if (barW < 280) {
-          M5.Display.fillRect(20 + barW, 210, 280 - barW, 8, 0x2104);
+        if (barW > 0) {
+          M5.Display.fillRect(bar.x, bar.y, barW, bar.h, kColorAccent);
+        }
+        if (barW < bar.w) {
+          M5.Display.fillRect(bar.x + barW, bar.y, bar.w - barW, bar.h, kColorBarTrack);
         }
         M5.Display.endWrite();
       }
@@ -371,14 +417,14 @@ void InteractiveDemoController::update() {
         } else {
           voiceController_->triggerStop();
           finalizeSttFailure("NO_TRANSCRIPT",
-                             isEnglish() ? "No transcription received." : "Aucune transcription recue.");
+                             isEnglish() ? "No transcription received." : "Aucune transcription reçue.");
         }
       } else if (processingStartedMs_ > 0 && (now - processingStartedMs_) >= kFinalTranscriptTimeoutMs) {
         if (!interimText_.isEmpty()) {
           finalizeSttSuccess(interimText_);
         } else {
           finalizeSttFailure("TIMEOUT",
-                             isEnglish() ? "Transcription timed out." : "Delai de transcription depasse.");
+                             isEnglish() ? "Transcription timed out." : "Délai de transcription dépassé.");
         }
       }
     }
@@ -392,58 +438,116 @@ void InteractiveDemoController::update() {
 void InteractiveDemoController::renderSttScreen() {
   sttUiDirty_ = false;
   const bool en = isEnglish();
-  const bool isCmd = (captureMode_ == DemoCaptureMode::VOICE_COMMAND);
+  const DemoCaptureMode activeMode =
+      (captureMode_ != DemoCaptureMode::NONE) ? captureMode_ : lastCaptureMode_;
+  const bool isCmd = (activeMode == DemoCaptureMode::VOICE_COMMAND);
+  const bool isListening =
+      (captureMode_ != DemoCaptureMode::NONE && voiceController_ && voiceController_->isListening());
+
+  SttUiState effectiveState = uiState_;
+  if (isListening) {
+    effectiveState = SttUiState::LISTENING;
+  } else if (waitingForFinal_) {
+    effectiveState = SttUiState::ANALYZING;
+  }
+
+  uint16_t badgeCol = kColorOk;
+  const char* badgeLabel = en ? "Ready" : "Prêt";
+  switch (effectiveState) {
+    case SttUiState::LISTENING:
+      badgeCol = kColorListen;
+      badgeLabel = en ? "Listening" : "Écoute";
+      break;
+    case SttUiState::ANALYZING:
+      badgeCol = kColorAnalyze;
+      badgeLabel = en ? "Analyzing" : "Analyse";
+      break;
+    case SttUiState::DONE:
+      badgeCol = kColorOk;
+      badgeLabel = en ? "Done" : "Terminé";
+      break;
+    case SttUiState::CANCELLED:
+      badgeCol = kColorMutedBadge;
+      badgeLabel = en ? "Cancelled" : "Annulé";
+      break;
+    case SttUiState::SILENCE:
+      badgeCol = kColorMutedBadge;
+      badgeLabel = en ? "Silence" : "Silence";
+      break;
+    case SttUiState::ERROR:
+      badgeCol = kColorError;
+      badgeLabel = en ? "Error" : "Erreur";
+      break;
+    case SttUiState::READY:
+    default:
+      badgeCol = kColorOk;
+      badgeLabel = en ? "Ready" : "Prêt";
+      break;
+  }
+
+  const char* rawTitle = isCmd ? (en ? "Voice Commands" : "Commandes vocales")
+                               : (en ? "Dictation" : "Dictée vocale");
 
   M5.Display.startWrite();
+  M5.Display.clearClipRect();
   M5.Display.fillScreen(kColorBg);
 
-  // Header bar
-  M5.Display.fillRect(0, 0, 320, 32, 0x1082);
-  M5.Display.setFont(&fonts::Font2);
-  M5.Display.setTextDatum(ML_DATUM);
-  M5.Display.setTextColor(kColorAccent, 0x1082);
-  const char* title = isCmd ? (en ? "Voice Commands" : "Commandes vocales")
-                            : (en ? "Speech to Text (STT)" : "Dictee vocale (STT)");
-  M5.Display.drawString(title, 12, 16);
+  // 1. Header region (x 0..319, y 0..39)
+  const auto& hdr = stt_layout::kHeaderRect;
+  M5.Display.fillRect(hdr.x, hdr.y, hdr.w, hdr.h, kColorHeader);
 
-  // Status badge
-  uint16_t badgeCol = kColorOk;
-  const char* badgeLabel = en ? "READY" : "PRET";
-  if (captureMode_ != DemoCaptureMode::NONE && voiceController_ && voiceController_->isListening()) {
-    badgeCol = kColorListen;
-    badgeLabel = en ? "LISTENING" : "ECOUTE";
-  } else if (waitingForFinal_) {
-    badgeCol = kColorTranscribe;
-    badgeLabel = en ? "TRANSCRIBING" : "TRANSCRIPTION";
+  applyDemoTextStyle(&stt_fonts::kSttFontUi14, middle_left, kColorAccent, kColorHeader, false);
+  auto measureUi = [](const std::string& s) -> int {
+    return static_cast<int>(M5.Display.textWidth(s.c_str()));
+  };
+  const stt_layout::HeaderLayout hdrLayout =
+      stt_layout::layoutHeader(hdr.w, rawTitle, badgeLabel, measureUi, measureUi);
+
+  // Draw title strictly inside its reserved left region
+  if (hdrLayout.titleMaxWidth > 0 && !hdrLayout.title.empty()) {
+    M5.Display.setClipRect(hdrLayout.titleX, hdr.y, hdrLayout.titleMaxWidth, hdr.h);
+    M5.Display.drawString(hdrLayout.title.c_str(), hdrLayout.titleX, hdr.y + hdr.h / 2);
+    M5.Display.clearClipRect();
   }
-  M5.Display.fillRoundRect(205, 5, 105, 22, 6, badgeCol);
-  M5.Display.setTextDatum(MC_DATUM);
-  M5.Display.setTextColor(TFT_BLACK, badgeCol);
-  M5.Display.drawString(badgeLabel, 257, 16);
 
-  // Main text box
-  M5.Display.fillRoundRect(12, 42, 296, 152, 8, kColorCard);
-  M5.Display.drawRoundRect(12, 42, 296, 152, 8, 0x39E7);
+  // Draw status badge measured from the right edge
+  M5.Display.fillRoundRect(hdrLayout.badgeX, hdrLayout.badgeY, hdrLayout.badgeW, hdrLayout.badgeH, 6, badgeCol);
+  applyDemoTextStyle(&stt_fonts::kSttFontUi14, middle_center, TFT_BLACK, badgeCol, false);
+  M5.Display.drawString(hdrLayout.badge.c_str(), hdrLayout.badgeCenterX, hdrLayout.badgeCenterY);
 
+  // 2. Main card region (x 10..309, y 44..199)
+  const auto& card = stt_layout::kCardRect;
+  M5.Display.fillRoundRect(card.x, card.y, card.w, card.h, 8, kColorCard);
+  M5.Display.drawRoundRect(card.x, card.y, card.w, card.h, 8, kColorCardBorder);
+
+  // 3. Text region (x 20..299, y 54..189)
   if (!finalText_.isEmpty()) {
-    drawWrappedText(finalText_, 22, 54, 276, 7, TFT_WHITE, kColorCard);
+    drawWrappedTextInRect(finalText_, stt_layout::kTextRect, TFT_WHITE);
   } else if (!interimText_.isEmpty()) {
-    drawWrappedText(interimText_, 22, 54, 276, 7, kColorAccent, kColorCard);
+    drawWrappedTextInRect(interimText_, stt_layout::kTextRect, kColorAccent);
   } else {
-    drawWrappedText(statusMessage_, 22, 54, 276, 5, 0xCE79, kColorCard);
+    drawWrappedTextInRect(statusMessage_, stt_layout::kTextRect, kColorStatusText);
   }
 
-  // Bottom audio bar track
-  M5.Display.fillRect(20, 210, 280, 8, 0x2104);
+  // 4. Mic level bar region (x 20..299, y 212..221): visible track only while listening
+  const auto& bar = stt_layout::kMicBarRect;
+  M5.Display.fillRect(bar.x, bar.y, bar.w, bar.h, isListening ? kColorBarTrack : kColorBg);
+
+  restoreCompatibleDisplayState();
   M5.Display.endWrite();
 }
 
 void InteractiveDemoController::renderCommandBanner(const String& text, uint16_t bgColor, uint16_t fgColor) {
   M5.Display.fillRect(0, 208, 320, 32, bgColor);
-  M5.Display.setFont(&fonts::Font2);
-  M5.Display.setTextDatum(MC_DATUM);
-  M5.Display.setTextColor(fgColor, bgColor);
-  M5.Display.drawString(text, 160, 224);
+  applyDemoTextStyle(&stt_fonts::kSttFontUi14, middle_center, fgColor, bgColor, false);
+  auto measureUi = [](const std::string& s) -> int {
+    return static_cast<int>(M5.Display.textWidth(s.c_str()));
+  };
+  const std::string clean = stt_layout::sanitizeForDisplay(std::string(text.c_str()));
+  const std::string fitted = stt_layout::truncateWithEllipsis(clean, 304, measureUi, "...");
+  M5.Display.setClipRect(8, 208, 304, 32);
+  M5.Display.drawString(fitted.c_str(), 160, 224);
+  restoreCompatibleDisplayState();
 }
 
 String InteractiveDemoController::normalizeForMatching(const String& input) {
@@ -548,15 +652,15 @@ LocalCommandExecResult InteractiveDemoController::executeLocalCommand(const Stri
     String labelFr, labelEn;
     if (param == "red") {
       color = TFT_RED;
-      labelFr = "Ecran rouge affiche.";
+      labelFr = "Écran rouge affiché.";
       labelEn = "Red screen displayed.";
     } else if (param == "blue") {
       color = TFT_BLUE;
-      labelFr = "Ecran bleu affiche.";
+      labelFr = "Écran bleu affiché.";
       labelEn = "Blue screen displayed.";
     } else if (param == "green") {
       color = TFT_DARKGREEN;
-      labelFr = "Ecran vert affiche.";
+      labelFr = "Écran vert affiché.";
       labelEn = "Green screen displayed.";
     } else {
       res.errorCode = "INVALID_PARAM";
@@ -588,13 +692,13 @@ LocalCommandExecResult InteractiveDemoController::executeLocalCommand(const Stri
     if (param == "circle") {
       M5.Display.fillCircle(160, 104, 64, kColorAccent);
       M5.Display.drawCircle(160, 104, 68, TFT_WHITE);
-      renderCommandBanner(english ? "Circle displayed" : "Cercle affiche", 0x1082, kColorAccent);
-      res.resultText = english ? "Circle displayed." : "Cercle affiche.";
+      renderCommandBanner(english ? "Circle displayed" : "Cercle affiché", kColorHeader, kColorAccent);
+      res.resultText = english ? "Circle displayed." : "Cercle affiché.";
     } else {
       M5.Display.fillRect(96, 40, 128, 128, kColorAccent);
       M5.Display.drawRect(92, 36, 136, 136, TFT_WHITE);
-      renderCommandBanner(english ? "Square displayed" : "Carre affiche", 0x1082, kColorAccent);
-      res.resultText = english ? "Square displayed." : "Carre affiche.";
+      renderCommandBanner(english ? "Square displayed" : "Carré affiché", kColorHeader, kColorAccent);
+      res.resultText = english ? "Square displayed." : "Carré affiché.";
     }
     M5.Display.endWrite();
 
@@ -606,11 +710,11 @@ LocalCommandExecResult InteractiveDemoController::executeLocalCommand(const Stri
     displayActive_ = true;
     M5.Display.startWrite();
     M5.Display.fillScreen(TFT_BLACK);
-    renderCommandBanner(english ? "Screen cleared" : "Ecran efface", 0x1082, TFT_LIGHTGREY);
+    renderCommandBanner(english ? "Screen cleared" : "Écran effacé", kColorHeader, TFT_LIGHTGREY);
     M5.Display.endWrite();
 
     res.executed = true;
-    res.resultText = english ? "Screen cleared." : "Ecran efface.";
+    res.resultText = english ? "Screen cleared." : "Écran effacé.";
     return res;
   }
 
@@ -632,20 +736,18 @@ LocalCommandExecResult InteractiveDemoController::executeLocalCommand(const Stri
     displayActive_ = true;
     M5.Display.startWrite();
     M5.Display.fillScreen(kColorBg);
-    M5.Display.setFont(&fonts::Font4);
-    M5.Display.setTextDatum(MC_DATUM);
-    M5.Display.setTextColor(kColorAccent, kColorBg);
+    applyDemoTextStyle(&fonts::Font4, middle_center, kColorAccent, kColorBg, false);
     M5.Display.drawString(String(newVol) + " %", 160, 86);
 
     int barW = (int)(newVol * 240 / 100);
-    M5.Display.fillRoundRect(40, 130, 240, 18, 6, 0x2104);
+    M5.Display.fillRoundRect(40, 130, 240, 18, 6, kColorBarTrack);
     if (barW > 0) {
       M5.Display.fillRoundRect(40, 130, barW, 18, 6, kColorAccent);
     }
 
     String msg = english ? ("Volume set to " + String(newVol) + "%")
-                         : ("Volume regle a " + String(newVol) + " %");
-    renderCommandBanner(msg, 0x1082, TFT_WHITE);
+                         : ("Volume réglé à " + String(newVol) + " %");
+    renderCommandBanner(msg, kColorHeader, TFT_WHITE);
     M5.Display.endWrite();
 
     res.executed = true;

@@ -221,6 +221,9 @@ void DisplayUI::update(const DisplayViewModel& vm) {
 
 void DisplayUI::renderSetupScreen(const DisplayViewModel& vm) {
   M5.Display.startWrite();
+  M5.Display.clearClipRect();
+  M5.Display.setFont(&fonts::Font0);
+  M5.Display.setTextPadding(0);
   M5.Display.fillScreen(kColorBg);
 
   // En-tête VoiceKit turquoise
@@ -330,6 +333,9 @@ void DisplayUI::renderSetupScreen(const DisplayViewModel& vm) {
 
 void DisplayUI::renderFull(const DisplayViewModel& vm) {
   M5.Display.startWrite();
+  M5.Display.clearClipRect();
+  M5.Display.setFont(&fonts::Font0);
+  M5.Display.setTextPadding(0);
   M5.Display.fillScreen(kColorBg);
   drawHeader(vm);
   drawStatusArea(vm);
