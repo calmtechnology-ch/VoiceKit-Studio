@@ -282,7 +282,8 @@ test('v0.2.0 — Sécurité, absence de simulation et partage strict Simple/Expe
   assert.match(indexHtml, /id="view-studio"/);
   assert.match(indexHtml, /id="view-device"/);
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
-  assert.match(indexHtml, new RegExp(`v${pkg.version.replace(/\./g, '\\.')}`));
+  const displayVersion = pkg.version.replace(/[+-]/g, '.');
+  assert.match(indexHtml, new RegExp(`v${displayVersion.replace(/\./g, '\\.')}`));
   assert.equal(
     indexHtml.includes('id="simple-profile-select"'),
     false,

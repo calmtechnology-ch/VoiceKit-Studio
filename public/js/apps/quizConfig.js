@@ -152,6 +152,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'topic',
       label: isEnglish ? 'Quiz topic' : 'Thème du quiz',
+      showCheckmark: true,
       getValue: (st) => st.quizSettings.topic,
       getDisplay: (st) => {
         const t = getTopicById(quizCatalog, st.quizSettings.topic);
@@ -172,6 +173,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'questionCount',
       label: isEnglish ? 'Number of questions' : 'Nombre de questions',
+      showCheckmark: true,
       getValue: (st) => String(st.quizSettings.questionCount),
       getDisplay: (st) => String(st.quizSettings.questionCount),
       getOptions: (st) => {
@@ -200,6 +202,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'language',
       label: isEnglish ? 'Quiz language' : 'Langue du quiz',
+      showCheckmark: true,
       getValue: (st) => (String(st.quizSettings.language).startsWith('en') ? 'en-US' : 'fr-CH'),
       getDisplay: (st) =>
         String(st.quizSettings.language).startsWith('en')
@@ -220,6 +223,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'voiceEnabled',
       label: isEnglish ? 'Voice playback' : 'Lecture vocale',
+      showCheckmark: true,
       getValue: (st) => (st.quizSettings.voiceEnabled ? 'true' : 'false'),
       getDisplay: (st) =>
         st.quizSettings.voiceEnabled
@@ -252,6 +256,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'feedback',
       label: isEnglish ? 'Answer correction' : 'Correction des réponses',
+      showCheckmark: true,
       getValue: (st) => st.quizSettings.feedback,
       getDisplay: (st) =>
         st.quizSettings.feedback === 'final'
@@ -278,6 +283,7 @@ export function buildQuizSentenceTokens(quizCatalog, isEnglish = false) {
       type: 'select',
       field: 'randomOrder',
       label: isEnglish ? 'Question order' : 'Ordre des questions',
+      showCheckmark: true,
       getValue: (st) => (st.quizSettings.randomOrder ? 'true' : 'false'),
       getDisplay: (st) =>
         st.quizSettings.randomOrder

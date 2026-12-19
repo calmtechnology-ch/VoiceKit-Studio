@@ -50,6 +50,7 @@ export function createMockSerialInitScript() {
         { id: 'alloy', gender: 'neutral', description: 'Voix neutre polyvalente et équilibrée', provider: 'openai' },
         { id: 'ash', gender: 'masculine', description: 'Voix masculine chaleureuse et claire', provider: 'openai' },
         { id: 'coral', gender: 'feminine', description: 'Voix féminine naturelle et engageante', provider: 'openai' },
+        { id: 'echo', gender: 'masculine', description: 'Voix masculine douce et calme', provider: 'openai' },
         { id: 'sage', gender: 'feminine', description: 'Voix féminine posée et pédagogique', provider: 'openai' },
       ],
     };
@@ -214,7 +215,9 @@ export function createMockSerialInitScript() {
               });
               return;
             case 'get_voices':
-              sendOk(id, 'get_voices', { voices: voicesCatalog });
+              sendOk(id, 'get_voices', {
+                voices: spec.voicesCatalog !== undefined ? spec.voicesCatalog : voicesCatalog,
+              });
               return;
             case 'get_diagnostics':
               sendOk(id, 'get_diagnostics', {

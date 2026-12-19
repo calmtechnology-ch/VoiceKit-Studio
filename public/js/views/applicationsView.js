@@ -22,6 +22,7 @@ import {
 import { tExample } from '../apps/examplesI18n.js';
 import { buildQuizSentenceTokens } from '../apps/quizConfig.js';
 import { ALLOWED_VOICE_COMMANDS } from '../apps/voiceCommandsEngine.js';
+import { formatVoiceDisplayName, resolveCapabilities } from '../simple/capabilityResolver.js';
 import { renderSentence } from '../simple/sentenceRenderer.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -111,18 +112,18 @@ function getProviderLabel(provider) {
 function getLanguageDisplay(code, isEnglish) {
   const c = String(code || 'fr-FR');
   const mapFr = {
-    'fr-FR': 'français',
+    'fr-FR': 'français (France)',
     'fr-CH': 'français (Suisse)',
-    'en-US': 'anglais',
+    'en-US': 'anglais (États-Unis)',
     'en-GB': 'anglais (Royaume-Uni)',
     'de-DE': 'allemand',
     'it-IT': 'italien',
     'es-ES': 'espagnol',
   };
   const mapEn = {
-    'fr-FR': 'French',
+    'fr-FR': 'French (France)',
     'fr-CH': 'French (Switzerland)',
-    'en-US': 'English',
+    'en-US': 'English (US)',
     'en-GB': 'English (UK)',
     'de-DE': 'German',
     'it-IT': 'Italian',
@@ -353,6 +354,7 @@ export function createApplicationsView({
     trySec.appendChild(textarea);
 
     // Interactive sentence parameters
+    const resolvedCaps = resolveCapabilities(state);
     const sentenceHost = el('div', 'vk-sentence-host vk-example-sentence');
     const tokens = [
       { type: 'text', value: `${tExample('tts.usingProvider', isEnglish)} ` },
@@ -360,6 +362,7 @@ export function createApplicationsView({
         type: 'select',
         field: 'provider',
         label: isEnglish ? 'Voice service' : 'Fournisseur vocal',
+        showCheckmark: true,
         getValue: () => demo.provider,
         getDisplay: () => getProviderLabel(demo.provider),
         getOptions: () => [
@@ -371,15 +374,13 @@ export function createApplicationsView({
       { type: 'break' },
       { type: 'text', value: `${tExample('tts.withVoice', isEnglish)} ` },
       {
-        type: 'select',
+        type: 'voice',
         field: 'voice',
         label: isEnglish ? 'Voice' : 'Voix',
+        emptyMessage: tExample('editor.noOptions', isEnglish),
         getValue: () => demo.voice,
-        getDisplay: () => demo.voice,
-        getOptions: () => {
-          const list = state.voiceCatalog?.voices?.[demo.provider] || [];
-          return list.map((v) => ({ value: v.id, label: v.id, description: v.description || '' }));
-        },
+        getDisplay: () => formatVoiceDisplayName(demo.voice),
+        getOptions: (_st, caps) => caps?.getVoicesForProvider?.(demo.provider) || [],
       },
       { type: 'text', value: '. ' },
       { type: 'text', value: `${tExample('tts.inLanguage', isEnglish)} ` },
@@ -387,13 +388,15 @@ export function createApplicationsView({
         type: 'select',
         field: 'language',
         label: isEnglish ? 'Language' : 'Langue',
+        showCheckmark: true,
+        emptyMessage: tExample('editor.noOptions', isEnglish),
         getValue: () => demo.language,
         getDisplay: () => getLanguageDisplay(demo.language, isEnglish),
-        getOptions: () =>
-          (state.voiceCatalog?.languages || [
-            { code: 'fr-FR', label: 'français' },
-            { code: 'en-US', label: 'English' },
-          ]).map((l) => ({ value: l.code, label: getLanguageDisplay(l.code, isEnglish) })),
+        getOptions: (_st, caps) =>
+          (caps?.languages || []).map((l) => ({
+            value: l.value,
+            label: getLanguageDisplay(l.value, isEnglish),
+          })),
       },
       { type: 'text', value: '.' },
       { type: 'break' },
@@ -404,8 +407,8 @@ export function createApplicationsView({
         label: isEnglish ? 'Volume' : 'Volume',
         min: 10,
         max: 100,
-        step: 5,
-        unit: ' %',
+        step: 1,
+        formatValue: (v) => `${v} %`,
         getValue: () => demo.volume,
         getDisplay: () => `${demo.volume} %`,
       },
@@ -413,7 +416,7 @@ export function createApplicationsView({
     ];
     renderSentence(sentenceHost, tokens, {
       state,
-      caps: state.capabilities,
+      caps: resolvedCaps,
       onEdit: (token, anchor) => onEditTtsField?.(token, anchor),
     });
     trySec.appendChild(sentenceHost);
@@ -479,6 +482,7 @@ export function createApplicationsView({
       trySec.appendChild(warn);
     }
 
+    const resolvedCaps = resolveCapabilities(state);
     const sentenceHost = el('div', 'vk-sentence-host vk-example-sentence');
     const tokens = [
       { type: 'text', value: `${tExample('stt.dictateIn', isEnglish)} ` },
@@ -486,13 +490,15 @@ export function createApplicationsView({
         type: 'select',
         field: 'language',
         label: isEnglish ? 'Dictation language' : 'Langue de dictée',
+        showCheckmark: true,
+        emptyMessage: tExample('editor.noOptions', isEnglish),
         getValue: () => demo.language,
         getDisplay: () => getLanguageDisplay(demo.language, isEnglish),
-        getOptions: () =>
-          (state.voiceCatalog?.languages || [
-            { code: 'fr-FR', label: 'français' },
-            { code: 'en-US', label: 'English' },
-          ]).map((l) => ({ value: l.code, label: getLanguageDisplay(l.code, isEnglish) })),
+        getOptions: (_st, caps) =>
+          (caps?.languages || []).map((l) => ({
+            value: l.value,
+            label: getLanguageDisplay(l.value, isEnglish),
+          })),
       },
       { type: 'text', value: '.' },
       { type: 'break' },
@@ -501,6 +507,7 @@ export function createApplicationsView({
         type: 'select',
         field: 'provider',
         label: isEnglish ? 'Voice service' : 'Service vocal',
+        showCheckmark: true,
         getValue: () => demo.provider,
         getDisplay: () => getProviderLabel(demo.provider),
         getOptions: () => [
@@ -515,6 +522,7 @@ export function createApplicationsView({
         type: 'select',
         field: 'maxDurationSec',
         label: isEnglish ? 'Maximum duration' : 'Durée maximale',
+        showCheckmark: true,
         getValue: () => String(demo.maxDurationSec),
         getDisplay: () => `${demo.maxDurationSec} ${tExample('stt.seconds', isEnglish)}`,
         getOptions: () =>
@@ -527,7 +535,7 @@ export function createApplicationsView({
     ];
     renderSentence(sentenceHost, tokens, {
       state,
-      caps: state.capabilities,
+      caps: resolvedCaps,
       onEdit: (token, anchor) => onEditSttField?.(token, anchor),
     });
     trySec.appendChild(sentenceHost);
@@ -797,13 +805,14 @@ export function createApplicationsView({
       trySec.appendChild(warn);
     }
 
+    const resolvedCaps = resolveCapabilities(state);
     const sentenceHost = el('div', 'vk-sentence-host vk-quiz-sentence');
     sentenceHost.id = 'quiz-interactive-sentences';
     if (state.quizCatalog) {
       const tokens = buildQuizSentenceTokens(state.quizCatalog, isEnglish);
       renderSentence(sentenceHost, tokens, {
         state,
-        caps: state.capabilities,
+        caps: resolvedCaps,
         onEdit: (token, anchor) => onEditQuizField?.(token, anchor),
       });
     } else {

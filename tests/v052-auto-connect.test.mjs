@@ -574,7 +574,8 @@ test('v0.5.2 — Stabilité : 50 cycles connexion / déconnexion sans fuite d’
 test('v0.5.2 — Cohérence de version et sélecteur multi-CoreS3', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   const html = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
-  assert.equal(APP_VERSION, pkg.version);
-  assert.match(html, new RegExp(`VoiceKit Studio v${pkg.version.replace(/\./g, '\\.')}`));
+  const displayVersion = pkg.version.replace(/[+-]/g, '.');
+  assert.equal(APP_VERSION, displayVersion);
+  assert.match(html, new RegExp(`VoiceKit Studio v${APP_VERSION.replace(/\./g, '\\.')}`));
   assert.match(html, /id="device-picker-dialog"/);
 });

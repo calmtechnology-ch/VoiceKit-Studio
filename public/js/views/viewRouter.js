@@ -11,7 +11,7 @@
 
 import { compareVersions } from '../firmware/firmwareCatalog.js';
 
-export const APP_VERSION = '0.7.1';
+export const APP_VERSION = '0.7.1.1';
 
 export const APP_VIEWS = Object.freeze({
   HOME: 'accueil',

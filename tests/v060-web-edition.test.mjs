@@ -171,12 +171,12 @@ test('v0.6.0 — preview:web sert dist-web/ sous /VoiceKit-Studio/ et retourne 4
   }
 });
 
-test('v0.7.1 — Cohérence de version (0.7.1)', () => {
+test('v0.7.1.1 — Cohérence de version (0.7.1.1 / 0.7.1+1)', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   const html = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
-  assert.equal(APP_VERSION, '0.7.1');
-  assert.equal(pkg.version, '0.7.1');
-  assert.match(html, /VoiceKit Studio v0\.7\.1/);
+  assert.equal(APP_VERSION, '0.7.1.1');
+  assert.equal(pkg.version, '0.7.1+1');
+  assert.match(html, /VoiceKit Studio v0\.7\.1\.1/);
   assert.match(html, /Local Edition/);
   assert.match(html, /id="info-dialog"/);
 });

@@ -68,8 +68,9 @@ test('v0.5.1 — Cohérence de version et absence de fenêtre modale Paramètres
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   const html = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
 
-  assert.equal(APP_VERSION, pkg.version);
-  assert.match(html, new RegExp(`VoiceKit Studio v${pkg.version.replace(/\./g, '\\.')}`));
+  const displayVersion = pkg.version.replace(/[+-]/g, '.');
+  assert.equal(APP_VERSION, displayVersion);
+  assert.match(html, new RegExp(`VoiceKit Studio v${APP_VERSION.replace(/\./g, '\\.')}`));
   assert.equal(html.includes('btn-advanced-settings'), false);
   assert.equal(html.includes('advanced-settings-dialog'), false);
   assert.match(html, /id="nav-assistant"/);

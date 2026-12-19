@@ -46,6 +46,7 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.error.empty': 'Veuillez saisir un texte à faire prononcer.',
     'tts.error.disconnected': 'Connectez votre CoreS3 en USB pour écouter la synthèse vocale.',
     'tts.error.noKey': 'Aucune clé API n’est configurée sur le CoreS3 pour ce fournisseur.',
+    'editor.noOptions': 'Aucune option disponible pour le moment. Fermez cette fenêtre pour revenir à la configuration.',
 
     // Application 2 — STT
     'stt.dictateIn': 'Je souhaite dicter un texte en',
@@ -163,6 +164,7 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.error.empty': 'Please enter text for the CoreS3 to speak.',
     'tts.error.disconnected': 'Connect your CoreS3 over USB to test speech synthesis.',
     'tts.error.noKey': 'No API key is configured on the CoreS3 for this provider.',
+    'editor.noOptions': 'No options are currently available. Close this dialog to return to the configuration.',
 
     // Application 2 — STT
     'stt.dictateIn': 'I want to dictate text in',

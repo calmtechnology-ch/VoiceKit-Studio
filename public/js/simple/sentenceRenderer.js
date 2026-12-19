@@ -99,6 +99,27 @@ export function evaluateSentenceTokens(tokens, state, caps) {
 }
 
 /**
+ * Résout un descripteur de champ interactif en spécification prête pour fieldEditor.open(spec, anchorEl).
+ * Évalue les accesseurs dynamiques avec (state, caps) tout en préservant les propriétés statiques,
+ * les valeurs false / 0 / chaîne vide et le callback onCommit.
+ */
+export function resolveFieldEditorSpec(item, { state, caps, onCommit } = {}) {
+  if (!item || typeof item !== 'object') return null;
+  const value = typeof item.getValue === 'function' ? item.getValue(state, caps) : item.value;
+  const options = typeof item.getOptions === 'function' ? item.getOptions(state, caps) : item.options;
+  const maxLength = typeof item.getMaxLength === 'function' ? item.getMaxLength(state, caps) : item.maxLength;
+  const hint = typeof item.getHint === 'function' ? item.getHint(state, caps) : item.hint;
+  return {
+    ...item,
+    value,
+    options,
+    maxLength,
+    hint,
+    onCommit: typeof onCommit === 'function' ? onCommit : item.onCommit,
+  };
+}
+
+/**
  * Rend les jetons dans un conteneur DOM en utilisant exclusivement les API DOM.
  */
 export function renderSentence(container, tokens, { state, caps, onEdit, onAction }) {

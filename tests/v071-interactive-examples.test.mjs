@@ -39,7 +39,7 @@ test('v0.7.1 — Ordre obligatoire des onglets : Mon assistant | Applications | 
   assert.ok(idxAssistant < idxApplications, 'Mon assistant doit précéder Applications');
   assert.ok(idxApplications < idxDevice, 'Applications doit précéder Mon CoreS3');
   assert.match(html, /id="code-viewer-dialog"/);
-  assert.equal(APP_VERSION, '0.7.1');
+  assert.equal(APP_VERSION, '0.7.1.1');
 });
 
 test('v0.7.1 — Catalogue des 5 applications réelles + extensibilité via register()', () => {

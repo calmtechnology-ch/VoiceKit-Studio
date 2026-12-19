@@ -20,6 +20,7 @@ import {
   validateConfig,
 } from '../public/js/configuration.js';
 import { validateManifestStructure } from '../public/js/firmware/firmwareValidator.js';
+import { APP_VERSION } from '../public/js/views/viewRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -200,7 +201,7 @@ export function buildWebEdition({
   silent = false,
 } = {}) {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  const appVersion = pkg.version;
+  const appVersion = APP_VERSION || pkg.version;
   const esptoolPkgPath = path.join(rootDir, 'node_modules', 'esptool-js', 'package.json');
   const esptoolBundleSrc = path.join(rootDir, 'node_modules', 'esptool-js', 'bundle.js');
   const esptoolLicenseSrc = path.join(rootDir, 'node_modules', 'esptool-js', 'LICENSE');

@@ -1,5 +1,19 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.1.1] - 2026-12-19
+
+### Corrigé (Éditeurs interactifs Applications — TTS, STT et Quiz)
+- **Contrat d'ouverture de `fieldEditor.open(spec, anchorEl)` (`public/js/simple/sentenceRenderer.js`, `public/js/app.js`)** :
+  - Ajout de `resolveFieldEditorSpec(item, { state, caps, onCommit })` pour évaluer les accesseurs dynamiques (`getValue`, `getOptions`, `getMaxLength`, `getHint`) en préservant les propriétés statiques, les valeurs `false` / `0` et le callback `onCommit`.
+  - Factorisation de `openApplicationFieldEditor` pour `handleEditTtsField`, `handleEditSttField` et `handleEditQuizField` en transmettant la spécification résolue en premier argument et le bouton d'ancrage DOM en second.
+- **Catalogues de voix et de langues (`public/js/views/applicationsView.js`, `public/js/simple/fieldEditor.js`, `public/js/apps/examplesI18n.js`)** :
+  - Réutilisation de `resolveCapabilities(state)` (`getVoicesForProvider` et `languages`) dans les démos TTS, STT et Quiz, corrigeant le décalage d'indexation `state.voiceCatalog?.voices?.[provider]` et le repli arbitraire à 2 langues.
+  - Recalcul automatique des voix compatibles au changement `OpenAI ↔ Gemini` sans exiger deux clés API pour consulter les listes, et affichage d'un message FR/EN explicite si aucune option n'est disponible.
+- **Volume TTS exact (`public/js/views/applicationsView.js`, `public/js/app.js`)** :
+  - Passage du pas du curseur de `5` à `1` (`10–100`) et ajout de `formatValue: (v) => \`${v} %\`` pour afficher et conserver exactement des valeurs comme `81 %` sans `undefined` ni `NaN`.
+- **Versioning** :
+  - Version affichée `v0.7.1.1` dans les éditions locale et statique (`package.json` / `package-lock.json` en `0.7.1+1`). Firmware CoreS3 `v0.5.1` inchangé : aucun reflashage requis.
+
 ## [0.6.0] - 2026-12-13
 
 ### Ajouté (Web Edition statique HTTPS — double distribution sans duplication)

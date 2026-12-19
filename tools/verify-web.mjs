@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { hasSecretFields, validateConfig } from '../public/js/configuration.js';
 import { validateManifestStructure } from '../public/js/firmware/firmwareValidator.js';
+import { APP_VERSION } from '../public/js/views/viewRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,6 +75,7 @@ export function verifyWebDistribution({
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  const expectedAppVersion = APP_VERSION || pkg.version;
 
   // 1. Présence des fichiers requis
   const requiredFiles = [
@@ -112,7 +114,7 @@ export function verifyWebDistribution({
     if (!/<meta\s+http-equiv="Content-Security-Policy"/i.test(html)) {
       fail('index.html ne contient pas de politique Content-Security-Policy (CSP).');
     }
-    if (!html.includes(`VoiceKit Studio v${pkg.version} · Web Edition · CalmTechnology`)) {
+    if (!html.includes(`VoiceKit Studio v${expectedAppVersion} · Web Edition · CalmTechnology`)) {
       fail('index.html ne contient pas le pied de page attendu pour la Web Edition.');
     }
     if (/(?:href|src)="\/(?!\/)/i.test(html)) {
@@ -126,8 +128,8 @@ export function verifyWebDistribution({
   if (fs.existsSync(versionPath)) {
     try {
       const v = JSON.parse(fs.readFileSync(versionPath, 'utf8'));
-      if (v.appVersion !== pkg.version) {
-        fail(`data/version.json appVersion (${v.appVersion}) != package.json (${pkg.version}).`);
+      if (v.appVersion !== expectedAppVersion) {
+        fail(`data/version.json appVersion (${v.appVersion}) != APP_VERSION (${expectedAppVersion}).`);
       }
       if (v.edition !== 'web') {
         fail(`data/version.json edition invalide : ${v.edition}`);

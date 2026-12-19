@@ -125,35 +125,45 @@ export function createFieldEditor(dialogEl) {
 
     if (spec.type === 'select' || spec.type === 'boolean') {
       const options = Array.isArray(spec.options) ? spec.options : [];
-      const list = el('div', 'vk-dialog-list');
-      options.forEach((opt) => {
-        const isDisabled = opt.available === false;
-        const isSelected = opt.value === spec.value;
-        const btn = el('button', 'vk-dialog-option');
-        btn.type = 'button';
-        btn.setAttribute('aria-pressed', String(isSelected));
-        if (isDisabled) {
-          btn.disabled = true;
-          btn.classList.add('is-unavailable');
-        }
-        const mainRow = el('span', 'vk-opt-main');
-        if (spec.showCheckmark) {
-          const check = el('span', 'vk-opt-check', isSelected ? '✓' : '');
-          check.setAttribute('aria-hidden', 'true');
-          mainRow.append(check);
-        }
-        mainRow.append(el('span', 'vk-opt-label', opt.label));
-        btn.append(mainRow);
-        const subText = isDisabled ? opt.reason || 'Indisponible' : opt.description || opt.reason || '';
-        if (subText) {
-          btn.append(el('small', spec.showCheckmark ? 'vk-opt-sub with-indent' : 'vk-opt-sub', subText));
-        }
-        if (!isDisabled) {
-          btn.addEventListener('click', () => commit(opt.value));
-        }
-        list.append(btn);
-      });
-      bodyEl.append(list);
+      if (options.length === 0) {
+        const isEn = typeof document !== 'undefined' && document.documentElement?.lang === 'en';
+        const emptyMsg =
+          spec.emptyMessage ||
+          (isEn
+            ? 'No options are currently available for this field.'
+            : 'Aucune option n’est actuellement disponible pour ce champ.');
+        bodyEl.append(el('p', 'vk-dialog-empty', emptyMsg));
+      } else {
+        const list = el('div', 'vk-dialog-list');
+        options.forEach((opt) => {
+          const isDisabled = opt.available === false;
+          const isSelected = opt.value === spec.value;
+          const btn = el('button', 'vk-dialog-option');
+          btn.type = 'button';
+          btn.setAttribute('aria-pressed', String(isSelected));
+          if (isDisabled) {
+            btn.disabled = true;
+            btn.classList.add('is-unavailable');
+          }
+          const mainRow = el('span', 'vk-opt-main');
+          if (spec.showCheckmark) {
+            const check = el('span', 'vk-opt-check', isSelected ? '✓' : '');
+            check.setAttribute('aria-hidden', 'true');
+            mainRow.append(check);
+          }
+          mainRow.append(el('span', 'vk-opt-label', opt.label));
+          btn.append(mainRow);
+          const subText = isDisabled ? opt.reason || 'Indisponible' : opt.description || opt.reason || '';
+          if (subText) {
+            btn.append(el('small', spec.showCheckmark ? 'vk-opt-sub with-indent' : 'vk-opt-sub', subText));
+          }
+          if (!isDisabled) {
+            btn.addEventListener('click', () => commit(opt.value));
+          }
+          list.append(btn);
+        });
+        bodyEl.append(list);
+      }
       if (spec.footerAction && typeof spec.footerAction.onClick === 'function') {
         bodyEl.append(el('div', 'vk-dialog-divider'));
         const createBtn = el('button', 'vk-dialog-create-btn', spec.footerAction.label || '+ Créer');
@@ -166,46 +176,56 @@ export function createFieldEditor(dialogEl) {
       }
     } else if (spec.type === 'voice') {
       const voices = Array.isArray(spec.options) ? spec.options : [];
-      let genderFilter = 'all';
+      if (voices.length === 0) {
+        const isEn = typeof document !== 'undefined' && document.documentElement?.lang === 'en';
+        const emptyMsg =
+          spec.emptyMessage ||
+          (isEn
+            ? 'No voices are currently available for this provider.'
+            : 'Aucune voix n’est actuellement disponible pour ce fournisseur.');
+        bodyEl.append(el('p', 'vk-dialog-empty', emptyMsg));
+      } else {
+        let genderFilter = 'all';
 
-      const pillsWrap = el('div', 'vk-dialog-pills');
-      const listWrap = el('div', 'vk-dialog-list vk-dialog-scroll');
+        const pillsWrap = el('div', 'vk-dialog-pills');
+        const listWrap = el('div', 'vk-dialog-list vk-dialog-scroll');
 
-      function renderVoiceList() {
-        pillsWrap.replaceChildren();
-        ['all', 'feminine', 'masculine', 'neutral'].forEach((g) => {
-          const pBtn = el('button', 'vk-pill-btn', GENDER_LABELS[g]);
-          pBtn.type = 'button';
-          pBtn.setAttribute('aria-pressed', String(genderFilter === g));
-          pBtn.addEventListener('click', () => {
-            genderFilter = g;
-            renderVoiceList();
+        function renderVoiceList() {
+          pillsWrap.replaceChildren();
+          ['all', 'feminine', 'masculine', 'neutral'].forEach((g) => {
+            const pBtn = el('button', 'vk-pill-btn', GENDER_LABELS[g]);
+            pBtn.type = 'button';
+            pBtn.setAttribute('aria-pressed', String(genderFilter === g));
+            pBtn.addEventListener('click', () => {
+              genderFilter = g;
+              renderVoiceList();
+            });
+            pillsWrap.append(pBtn);
           });
-          pillsWrap.append(pBtn);
-        });
 
-        listWrap.replaceChildren();
-        const filtered = genderFilter === 'all' ? voices : voices.filter((v) => v.gender === genderFilter);
-        filtered.forEach((v) => {
-          const btn = el('button', 'vk-dialog-option');
-          btn.type = 'button';
-          btn.setAttribute('aria-pressed', String(v.id === spec.value));
+          listWrap.replaceChildren();
+          const filtered = genderFilter === 'all' ? voices : voices.filter((v) => v.gender === genderFilter);
+          filtered.forEach((v) => {
+            const btn = el('button', 'vk-dialog-option');
+            btn.type = 'button';
+            btn.setAttribute('aria-pressed', String(v.id === spec.value));
 
-          const topRow = el('span', 'vk-opt-row');
-          topRow.append(el('span', 'vk-opt-label', formatVoiceDisplayName(v.id)));
-          topRow.append(el('span', 'vk-opt-tag', formatGenderSingle(v.gender)));
-          btn.append(topRow);
+            const topRow = el('span', 'vk-opt-row');
+            topRow.append(el('span', 'vk-opt-label', formatVoiceDisplayName(v.id)));
+            topRow.append(el('span', 'vk-opt-tag', formatGenderSingle(v.gender)));
+            btn.append(topRow);
 
-          if (v.description) {
-            btn.append(el('small', 'vk-opt-sub', v.description));
-          }
-          btn.addEventListener('click', () => commit(v.id));
-          listWrap.append(btn);
-        });
+            if (v.description) {
+              btn.append(el('small', 'vk-opt-sub', v.description));
+            }
+            btn.addEventListener('click', () => commit(v.id));
+            listWrap.append(btn);
+          });
+        }
+
+        renderVoiceList();
+        bodyEl.append(pillsWrap, listWrap);
       }
-
-      renderVoiceList();
-      bodyEl.append(pillsWrap, listWrap);
     } else if (spec.type === 'range') {
       const form = el('form', 'vk-dialog-form');
       const min = spec.min ?? 0;

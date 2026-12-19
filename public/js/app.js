@@ -35,9 +35,11 @@ import {
 } from './serial/autoConnectManager.js';
 import { createDevicePickerDialog } from './serial/devicePickerDialog.js';
 import { createSerialClient } from './serialClient.js';
+import { resolveCapabilities } from './simple/capabilityResolver.js';
 import { createFieldEditor } from './simple/fieldEditor.js';
 import { ensureWaveBars } from './simple/livePanel.js';
 import { buildDraftFromProfile } from './simple/profileHelper.js';
+import { resolveFieldEditorSpec } from './simple/sentenceRenderer.js';
 import { getChangedFieldKeys } from './sync/configComparison.js';
 import { createConfigConflictDialog } from './sync/configConflictDialog.js';
 import {
@@ -1572,31 +1574,38 @@ async function loadQuizCatalog() {
   }
 }
 
-function handleEditQuizField(item, anchor) {
-  if (!fieldEditor || !state.quizCatalog) return;
-  fieldEditor.open(item, {
+function openApplicationFieldEditor(item, anchor, onCommit) {
+  if (!fieldEditor || !item) return;
+  const resolvedCaps = resolveCapabilities(state);
+  const spec = resolveFieldEditorSpec(item, {
     state,
-    caps: state.capabilities,
-    anchor,
-    onCommit: (nextVal) => {
-      const next = { ...state.quizSettings };
-      if (item.field === 'topic') {
-        next.topic = String(nextVal);
-      } else if (item.field === 'questionCount') {
-        next.questionCount = Number.parseInt(nextVal, 10);
-      } else if (item.field === 'language') {
-        next.language = String(nextVal);
-        state.quizLanguageManuallySet = true;
-      } else if (item.field === 'voiceEnabled') {
-        next.voiceEnabled = nextVal === true || nextVal === 'true';
-      } else if (item.field === 'randomOrder') {
-        next.randomOrder = nextVal === true || nextVal === 'true';
-      } else if (item.field === 'feedback') {
-        next.feedback = nextVal === 'final' ? 'final' : 'immediate';
-      }
-      state.quizSettings = normalizeQuizSettings(next, state.quizCatalog);
-      renderAll();
-    },
+    caps: resolvedCaps,
+    onCommit,
+  });
+  if (!spec) return;
+  fieldEditor.open(spec, anchor);
+}
+
+function handleEditQuizField(item, anchor) {
+  if (!state.quizCatalog) return;
+  openApplicationFieldEditor(item, anchor, (nextVal) => {
+    const next = { ...state.quizSettings };
+    if (item.field === 'topic') {
+      next.topic = String(nextVal);
+    } else if (item.field === 'questionCount') {
+      next.questionCount = Number.parseInt(nextVal, 10);
+    } else if (item.field === 'language') {
+      next.language = String(nextVal);
+      state.quizLanguageManuallySet = true;
+    } else if (item.field === 'voiceEnabled') {
+      next.voiceEnabled = nextVal === true || nextVal === 'true';
+    } else if (item.field === 'randomOrder') {
+      next.randomOrder = nextVal === true || nextVal === 'true';
+    } else if (item.field === 'feedback') {
+      next.feedback = nextVal === 'final' ? 'final' : 'immediate';
+    }
+    state.quizSettings = normalizeQuizSettings(next, state.quizCatalog);
+    renderAll();
   });
 }
 
@@ -1742,19 +1751,33 @@ function openCodeViewerForApp(appId) {
   codeViewerDialog?.open(appId, getCodeViewerParamsForApp(appId));
 }
 
+function resolveValidDemoVoice(provider, currentVoice) {
+  const resolvedCaps = resolveCapabilities(state);
+  const voices = resolvedCaps.getVoicesForProvider(provider);
+  if (voices.some((v) => v.id === currentVoice)) {
+    return currentVoice;
+  }
+  const fallback = getDefaultVoiceForProvider(provider);
+  if (voices.some((v) => v.id === fallback)) {
+    return fallback;
+  }
+  return voices[0]?.id || fallback;
+}
+
 function syncDemoDefaultsFromAssistant() {
   const en = document.documentElement.lang === 'en';
   const cfg = state.draftConfig || createDefaultConfig();
   const prov = normalizeProvider(cfg.provider) || 'gemini';
-  const voice = isVoiceCompatible(prov, cfg.voice, state.voiceCatalog)
-    ? cfg.voice
-    : getDefaultVoiceForProvider(prov);
+  const voice = resolveValidDemoVoice(prov, cfg.voice);
+  const initialVolume = Number.isFinite(cfg.volume)
+    ? Math.max(10, Math.min(100, Math.round(cfg.volume)))
+    : 65;
   state.ttsDemo = {
     text: tExample('tts.defaultText', en),
     provider: prov,
     voice,
     language: cfg.language || (en ? 'en-US' : 'fr-FR'),
-    volume: Number.isFinite(cfg.volume) ? cfg.volume : 65,
+    volume: initialVolume,
     phase: 'idle',
     error: '',
   };
@@ -1847,28 +1870,23 @@ async function applyTemporaryDemoVoiceConfig({ provider, voice, language, volume
 }
 
 function handleEditTtsField(item, anchor) {
-  if (!fieldEditor) return;
-  fieldEditor.open(item, {
-    state,
-    caps: state.capabilities,
-    anchor,
-    onCommit: (nextVal) => {
-      if (item.field === 'provider') {
-        const prov = normalizeProvider(nextVal) || 'gemini';
-        state.ttsDemo.provider = prov;
-        if (!isVoiceCompatible(prov, state.ttsDemo.voice, state.voiceCatalog)) {
-          state.ttsDemo.voice = getDefaultVoiceForProvider(prov);
-        }
-      } else if (item.field === 'voice') {
-        state.ttsDemo.voice = String(nextVal);
-      } else if (item.field === 'language') {
-        state.ttsDemo.language = String(nextVal);
-      } else if (item.field === 'volume') {
-        state.ttsDemo.volume = Math.max(0, Math.min(100, Number.parseInt(nextVal, 10) || 65));
+  openApplicationFieldEditor(item, anchor, (nextVal) => {
+    if (item.field === 'provider') {
+      const prov = normalizeProvider(nextVal) || 'gemini';
+      state.ttsDemo.provider = prov;
+      state.ttsDemo.voice = resolveValidDemoVoice(prov, state.ttsDemo.voice);
+    } else if (item.field === 'voice') {
+      state.ttsDemo.voice = String(nextVal);
+    } else if (item.field === 'language') {
+      state.ttsDemo.language = String(nextVal);
+    } else if (item.field === 'volume') {
+      const parsed = Number.parseInt(nextVal, 10);
+      if (Number.isFinite(parsed)) {
+        state.ttsDemo.volume = Math.max(10, Math.min(100, parsed));
       }
-      state.ttsDemo.error = '';
-      renderAll();
-    },
+    }
+    state.ttsDemo.error = '';
+    renderAll();
   });
 }
 
@@ -1924,22 +1942,19 @@ function handleTtsReset() {
 }
 
 function handleEditSttField(item, anchor) {
-  if (!fieldEditor) return;
-  fieldEditor.open(item, {
-    state,
-    caps: state.capabilities,
-    anchor,
-    onCommit: (nextVal) => {
-      if (item.field === 'provider') {
-        state.sttDemo.provider = normalizeProvider(nextVal) || 'gemini';
-      } else if (item.field === 'language') {
-        state.sttDemo.language = String(nextVal);
-      } else if (item.field === 'maxDurationSec') {
-        state.sttDemo.maxDurationSec = Math.max(3, Math.min(30, Number.parseInt(nextVal, 10) || 10));
+  openApplicationFieldEditor(item, anchor, (nextVal) => {
+    if (item.field === 'provider') {
+      state.sttDemo.provider = normalizeProvider(nextVal) || 'gemini';
+    } else if (item.field === 'language') {
+      state.sttDemo.language = String(nextVal);
+    } else if (item.field === 'maxDurationSec') {
+      const parsed = Number.parseInt(nextVal, 10);
+      if (Number.isFinite(parsed)) {
+        state.sttDemo.maxDurationSec = Math.max(5, Math.min(30, parsed));
       }
-      state.sttDemo.error = '';
-      renderAll();
-    },
+    }
+    state.sttDemo.error = '';
+    renderAll();
   });
 }
 
