@@ -169,7 +169,7 @@ test('V051-2 — Mon CoreS3 : Connexions, Services IA, Mes assistants et 3 accor
   await page.click('#accordion-btn-maintenance');
   await expect(page.locator('#accordion-btn-maintenance')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#accordion-panel-maintenance')).toBeVisible();
-  const pkgVersion = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')).version;
+  const pkgVersion = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')).version.replace(/[+-]/g, '.');
   await expect(page.locator('#accordion-panel-maintenance')).toContainText(`v${pkgVersion}`);
   await expect(page.locator('#accordion-panel-maintenance')).toContainText('v0.4.0');
   await page.click('#accordion-btn-maintenance');

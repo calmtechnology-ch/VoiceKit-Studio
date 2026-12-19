@@ -135,7 +135,8 @@ test('WEB-A / WEB-B / WEB-C — Sous-répertoire /VoiceKit-Studio/, zéro 404, z
   await page.goto(APP_URL, { waitUntil: 'networkidle' });
   await expect(page.locator('#view-home')).toBeVisible();
   const { version } = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
-  await expect(page.locator('#vk-footer-edition')).toHaveText(`VoiceKit Studio v${version} · Web Edition · CalmTechnology`);
+  const displayVersion = version.replace(/[+-]/g, '.');
+  await expect(page.locator('#vk-footer-edition')).toHaveText(`VoiceKit Studio v${displayVersion} · Web Edition · CalmTechnology`);
 
   // Vérifie que data/profiles.json a bien été chargé depuis /VoiceKit-Studio/data/profiles.json
   const loadedProfiles = mon.allRequests.some((r) => r.url.endsWith('/VoiceKit-Studio/data/profiles.json'));
