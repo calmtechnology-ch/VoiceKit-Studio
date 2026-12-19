@@ -1,5 +1,25 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.2] - 2026-12-19
+
+### Ajouté (Export de 5 projets PlatformIO autonomes et refonte de « Voir le code »)
+- **Export ZIP 100 % navigateur de 5 projets PlatformIO complets (`public/js/apps/zipBuilder.js`, `public/js/apps/exampleCodeGenerator.js`)** :
+  - Génération d'archives ZIP standards côté navigateur (zéro CDN, zéro endpoint Node, compatible Local Edition et Web Edition statique / GitHub Pages en sous-répertoire).
+  - Cinq archives fixes à dossier racine unique contenant directement `platformio.ini`, `src/main.cpp`, `include/AppConfig.h`, `include/secrets.example.h`, `README.md` (FR/EN) et `.gitignore` :
+    - `VoiceKit-TTS.zip` (synthèse vocale avec fournisseur, voix, langue, volume et texte exacts)
+    - `VoiceKit-STT.zip` (dictée micro ES7210, accents UTF-8 `DejaVu18`/`DejaVu12`, gestion du silence et durée max)
+    - `VoiceKit-Assistant-CoreS3.zip` (conversation autonome avec nom, fournisseur, voix, langue, volume, ton, longueur et instructions effectives)
+    - `VoiceKit-Commandes.zip` (`include/Commandes.h` + 8 actions locales `ToolRegistry`, volume transmis exactement y compris `0`, reconnaissance stricte FR/EN et mode tactile local sans clé)
+    - `VoiceKit-Quiz.zip` (`include/QuizData.h` issu du vrai catalogue, thème et nombre de questions choisis, tirage aléatoire sans répétition, score local, jouable 100 % hors ligne même si la voix est activée)
+  - Premier `Build` (`pio run`) garanti sans `include/secrets.h` ni modification manuelle ; garde-fou empêchant tout envoi de valeurs factices aux services IA.
+- **Refonte pédagogique de la fenêtre « Voir le code » (`public/js/views/codeViewerDialog.js`, `public/js/views/appIcons.js`, `public/css/simple-mode.css`, `public/js/apps/examplesI18n.js`)** :
+  - Structure claire de haut en bas : en-tête compact avec icône SVG, bloc « Votre projet » avec les seuls paramètres réellement exportés, action principale unique « Télécharger le projet PlatformIO (.zip) » visible dès `1366 × 768`, avertissement explicite avant action et 3 sections repliables (code source replié au départ avec sélecteur de fichier et « Copier ce fichier »).
+  - Un seul conteneur de défilement vertical (zéro double scrollbar), traduction complète FR/EN, navigation clavier (`Échap`, restitution du focus), liste blanche stricte sans aucune fuite de secret.
+- **Corrections de fidélité et tests** :
+  - Transmission du volume réel pour Commandes vocales et export complet du catalogue réel pour Quiz interactif (`public/js/app.js`, `public/js/apps/applicationRegistry.js`).
+  - Ajout de `tests/v072-project-export.test.mjs`, `tests/e2e/studio-v072.spec.mjs`, du test `WEB-V072` dans `tests/e2e-web/web-edition.spec.mjs` et du guide `docs/QUICK_TEST_V072.md` (`QUICK-05A` à `QUICK-05D` + `QUICK-06`).
+  - Version Studio portée à `0.7.2` (`package.json`, `package-lock.json`, `viewRouter.js`, `index.html`). Le firmware générique reste en `v0.5.3` et `VoiceKit` en `v0.6.7.2`.
+
 ## [0.7.1.5] - 2026-12-19
 
 ### Corrigé (Reconnaissance stricte des commandes vocales locales sur M5Stack CoreS3 — QUICK-04C / QUICK-04D)

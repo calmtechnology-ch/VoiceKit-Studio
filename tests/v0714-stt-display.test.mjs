@@ -38,14 +38,14 @@ test('v0.7.1.4 — Tests C++ natifs de mise en page STT (SttTextLayout + SttFont
   }
 });
 
-test('v0.7.1.5 — Cohérence firmware générique v0.5.3, Version.h, latest.json et empreintes SHA-256', () => {
-  assert.equal(APP_VERSION, '0.7.1.5');
+test('v0.7.2 — Cohérence firmware générique v0.5.3, Version.h, latest.json et empreintes SHA-256', () => {
+  assert.equal(APP_VERSION, '0.7.2');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.7.1+5');
-  assert.equal(lock.version, '0.7.1+5');
-  assert.equal(lock.packages[''].version, '0.7.1+5');
+  assert.equal(pkg.version, '0.7.2');
+  assert.equal(lock.version, '0.7.2');
+  assert.equal(lock.packages[''].version, '0.7.2');
 
   const versionH = fs.readFileSync(path.join(ROOT, 'firmware', 'include', 'Version.h'), 'utf8');
   assert.match(versionH, /kFirmwareVersion\s*=\s*"0\.5\.3"/);

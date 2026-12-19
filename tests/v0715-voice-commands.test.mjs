@@ -138,6 +138,12 @@ class String {
   String(const char* p) : s_(p ? p : "") {}
   String(const std::string& s) : s_(s) {}
   explicit String(int v) : s_(std::to_string(v)) {}
+  void trim() {
+    while (!s_.empty() && (s_.front() == ' ' || s_.front() == '\\t')) s_.erase(s_.begin());
+    while (!s_.empty() && (s_.back() == ' ' || s_.back() == '\\t')) s_.pop_back();
+  }
+  bool isEmpty() const { return s_.empty(); }
+  bool startsWith(const char* p) const { return p && s_.rfind(p, 0) == 0; }
   const char* c_str() const { return s_.c_str(); }
   bool operator==(const char* o) const { return s_ == (o ? o : ""); }
   bool operator==(const String& o) const { return s_ == o.s_; }
@@ -146,6 +152,7 @@ class String {
 };
 struct StubSerial {
   void begin(int) {}
+  void println(const char*) {}
   template <typename... Args> void printf(const char*, Args...) {}
 };
 static StubSerial Serial;
@@ -157,13 +164,25 @@ inline void delay(int) {}
       path.join(tmpDir, 'M5Unified.h'),
       `#pragma once
 #include <cstdint>
-constexpr uint16_t TFT_RED = 1, TFT_BLUE = 2, TFT_DARKGREEN = 3, TFT_BLACK = 4, TFT_GREENYELLOW = 5;
+constexpr uint16_t TFT_RED = 1, TFT_BLUE = 2, TFT_DARKGREEN = 3, TFT_BLACK = 4, TFT_GREENYELLOW = 5, TFT_WHITE = 6, TFT_LIGHTGREY = 7;
+namespace fonts {
+struct DummyFont {};
+static constexpr DummyFont DejaVu12{};
+static constexpr DummyFont DejaVu18{};
+}
 struct StubDisplay {
   void fillScreen(uint16_t) {}
   void fillCircle(int, int, int, uint16_t) {}
   void fillRect(int, int, int, int, uint16_t) {}
+  void fillRoundRect(int, int, int, int, int, uint16_t) {}
+  void setFont(const void*) {}
+  void setTextColor(uint16_t, uint16_t) {}
+  void drawString(const char*, int, int) {}
+  void setCursor(int, int) {}
+  void setTextWrap(bool) {}
+  void println(const char*) {}
 };
-struct StubTouchDetail { bool wasClicked() const { return false; } };
+struct StubTouchDetail { int x = 0; int y = 0; bool wasClicked() const { return false; } };
 struct StubTouch { StubTouchDetail getDetail() const { return {}; } };
 struct StubM5 {
   struct Cfg { bool internal_mic = false; bool internal_spk = false; };
@@ -231,6 +250,7 @@ struct VoiceKitConfig {
   VoiceProviderType provider = VoiceProviderType::GEMINI;
   const char* apiKey = "";
   const char* language = "";
+  const char* inputTranscriptionLanguage = "";
   uint8_t volume = 65;
   WiFiMode wifiMode = WiFiMode::MANAGED_WIFI;
   const char* wifiSSID = "";
@@ -240,8 +260,9 @@ struct VoiceKitConfig {
 };
 struct VoiceKit {
   std::function<void(const String&, bool)> cb;
+  void onReady(std::function<void()>) {}
   void onTranscription(std::function<void(const String&, bool)> f) { cb = std::move(f); }
-  void begin(const VoiceKitConfig&) {}
+  bool begin(const VoiceKitConfig&) { return true; }
   void update() {}
   void setVolume(uint8_t) {}
   bool isListening() const { return false; }
@@ -253,6 +274,15 @@ struct VoiceKit {
     );
 
     fs.writeFileSync(path.join(tmpDir, 'secrets.example.h'), bundle.secretsHeader);
+    fs.writeFileSync(
+      path.join(tmpDir, 'secrets.h'),
+      '#pragma once\n#define WIFI_SSID "TestNet"\n#define WIFI_PASSWORD "TestPass"\n#define GEMINI_API_KEY "test-key"\n#define OPENAI_API_KEY "test-key"\n'
+    );
+    for (const f of bundle.files) {
+      if (f.path.startsWith('include/') && f.path !== 'include/secrets.example.h') {
+        fs.writeFileSync(path.join(tmpDir, path.basename(f.path)), f.content);
+      }
+    }
     fs.writeFileSync(path.join(tmpDir, 'generated_example.cpp'), bundle.code);
 
     fs.writeFileSync(

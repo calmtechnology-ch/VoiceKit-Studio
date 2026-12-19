@@ -35,16 +35,16 @@ Aucune programmation nécessaire.
 
 Branchez votre CoreS3 en USB-C, installez le firmware VoiceKit si nécessaire, configurez votre réseau Wi-Fi et votre fournisseur IA (**Google Gemini** ou **OpenAI**), puis personnalisez le nom, la voix, la langue et la personnalité de votre assistant. Une fois la configuration enregistrée, débranchez le câble USB : votre CoreS3 fonctionne en toute autonomie.
 
-### Exemples interactifs (branche de développement `v0.7.1`)
+### Exemples interactifs et export PlatformIO autonome (branche `v0.7.2`)
 
-VoiceKit Studio propose également un catalogue pédagogique **Applications** (`Mon assistant | Applications | Mon CoreS3`) permettant de découvrir, essayer directement sur votre CoreS3, comprendre et récupérer le code C++ réutilisable de **5 applications VoiceKit** :
-1. **Faire parler le CoreS3** (*Synthèse vocale — TTS*)
-2. **Afficher ce que je dis** (*Reconnaissance vocale — STT*, micro intégré du CoreS3 avec rejet local du silence)
-3. **Assistant personnel** (*Conversation vocale bidirectionnelle*)
-4. **Commandes vocales** (*STT cloud + liste fermée d'actions locales sécurisées sur CoreS3*)
-5. **Quiz interactif** (*Interface tactile + TTS + machine à états et score autonome*)
+VoiceKit Studio propose un catalogue pédagogique **Applications** (`Mon assistant | Applications | Mon CoreS3`) permettant de découvrir, essayer directement sur votre CoreS3, comprendre et exporter **5 projets PlatformIO autonomes (.zip)** prêts à ouvrir dans VS Code + PlatformIO IDE et à compiler dès le premier Build (sans clé API requise pour compiler) :
+1. **Faire parler le CoreS3** (*Synthèse vocale — TTS* → `VoiceKit-TTS.zip`)
+2. **Afficher ce que je dis** (*Reconnaissance vocale — STT* → `VoiceKit-STT.zip`)
+3. **Assistant personnel** (*Conversation vocale bidirectionnelle* → `VoiceKit-Assistant-CoreS3.zip`)
+4. **Commandes vocales** (*STT cloud + liste fermée de 8 actions locales sécurisées + mode tactile hors ligne* → `VoiceKit-Commandes.zip`)
+5. **Quiz interactif** (*Interface tactile 100 % hors ligne + TTS optionnel + machine à états et score autonome* → `VoiceKit-Quiz.zip`)
 
-Voir [docs/INTERACTIVE_EXAMPLES.md](docs/INTERACTIVE_EXAMPLES.md), [docs/VOICEKIT_EXAMPLES_ANALYSIS.md](docs/VOICEKIT_EXAMPLES_ANALYSIS.md) et [docs/ADDING_AN_EXAMPLE.md](docs/ADDING_AN_EXAMPLE.md).
+Voir [docs/INTERACTIVE_EXAMPLES.md](docs/INTERACTIVE_EXAMPLES.md), [docs/QUICK_TEST_V072.md](docs/QUICK_TEST_V072.md), [docs/VOICEKIT_EXAMPLES_ANALYSIS.md](docs/VOICEKIT_EXAMPLES_ANALYSIS.md) et [docs/ADDING_AN_EXAMPLE.md](docs/ADDING_AN_EXAMPLE.md).
 
 ---
 

@@ -41,7 +41,7 @@ test('v0.7.0 — Registre des applications : conserve Assistant personnel et Qui
   assert.equal(registry.has(PERSONAL_ASSISTANT_APP_ID), true);
   assert.equal(registry.has(INTERACTIVE_QUIZ_APP_ID), true);
   assert.equal(registry.has('fake-demo-app'), false);
-  assert.equal(APP_VERSION, '0.7.1.5');
+  assert.equal(APP_VERSION, '0.7.2');
 });
 
 test('v0.7.0 — Catalogue Quiz JSON : 3 thèmes FR/EN >= 5 questions chacun, 3 réponses et zéro secret', () => {

@@ -39,7 +39,7 @@ test('v0.7.1 — Ordre obligatoire des onglets : Mon assistant | Applications | 
   assert.ok(idxAssistant < idxApplications, 'Mon assistant doit précéder Applications');
   assert.ok(idxApplications < idxDevice, 'Applications doit précéder Mon CoreS3');
   assert.match(html, /id="code-viewer-dialog"/);
-  assert.equal(APP_VERSION, '0.7.1.5');
+  assert.equal(APP_VERSION, '0.7.2');
 });
 
 test('v0.7.1 — Catalogue des 5 applications réelles + extensibilité via register()', () => {
@@ -163,17 +163,18 @@ test('v0.7.1 — Générateur Voir le code : 5 exemples C++ réels, échappement
     }
   }
 
-  // Reflet des paramètres utilisateur dans le code TTS
+  // Reflet des paramètres utilisateur dans le projet TTS (AppConfig.h + main.cpp)
   const ttsBundle = buildExampleCodeBundle(
     TTS_EXAMPLE_APP_ID,
     { text: 'Test "échappé"', provider: 'openai', voice: 'coral', language: 'en-US', volume: 80 },
     true
   );
-  assert.ok(ttsBundle.code.includes('VoiceProviderType::OPENAI'));
-  assert.ok(ttsBundle.code.includes('vcfg.voice = "coral"'));
-  assert.ok(ttsBundle.code.includes('vcfg.language = "en-US"'));
-  assert.ok(ttsBundle.code.includes('vcfg.volume = 80'));
-  assert.ok(ttsBundle.code.includes('Test \\"échappé\\"'));
+  const ttsConfigH = ttsBundle.files.find((f) => f.path === 'include/AppConfig.h')?.content || '';
+  assert.ok(ttsConfigH.includes('VoiceProviderType::OPENAI'));
+  assert.ok(ttsConfigH.includes('kVoice = "coral"'));
+  assert.ok(ttsConfigH.includes('kLanguage = "en-US"'));
+  assert.ok(ttsConfigH.includes('kVolume = 80'));
+  assert.ok(ttsConfigH.includes('Test \\"échappé\\"'));
 
   const secretsH = generateSecretsExampleHeader();
   assert.ok(secretsH.includes('WIFI_SSID'));

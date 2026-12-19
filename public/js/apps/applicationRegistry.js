@@ -206,7 +206,7 @@ const BUILTIN_EXAMPLE_ENTRIES = [
     voiceKitFeatures: ['VoiceKit::listen()', 'VoiceKit::onTranscription()', 'ToolRegistry'],
     capabilities: ['microphone', 'display', 'speaker'],
     compatibleProviders: ['gemini', 'openai'],
-    configurableParams: ['language', 'provider'],
+    configurableParams: ['language', 'provider', 'volume'],
     executionMode: 'try',
     requiresAppEngine: false,
     requiredCapability: 'supportsVoiceCommandsDemo',

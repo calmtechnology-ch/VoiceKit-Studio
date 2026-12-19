@@ -1738,21 +1738,32 @@ function getCodeViewerParamsForApp(appId) {
     return {
       provider: state.draftConfig.provider,
       language: state.draftConfig.language,
+      volume: state.draftConfig.volume,
     };
   }
   if (appId === INTERACTIVE_QUIZ_APP_ID) {
     return {
       provider: state.draftConfig.provider,
+      volume: state.draftConfig.volume,
+      topic: state.quizSettings.topic,
+      questionCount: state.quizSettings.questionCount,
       language: state.quizSettings.language,
       voiceEnabled: state.quizSettings.voiceEnabled,
-      volume: state.draftConfig.volume,
+      randomOrder: state.quizSettings.randomOrder,
+      feedback: state.quizSettings.feedback,
     };
   }
   return {
+    assistantName: state.draftConfig.assistantName,
+    role: state.draftConfig.role,
     provider: state.draftConfig.provider,
     voice: state.draftConfig.voice,
     language: state.draftConfig.language,
     volume: state.draftConfig.volume,
+    style: state.draftConfig.style,
+    tone: state.draftConfig.tone,
+    accent: state.draftConfig.accent,
+    responseLength: state.draftConfig.responseLength,
     systemPrompt: state.draftConfig.systemPrompt,
   };
 }
@@ -2236,6 +2247,7 @@ async function init() {
   codeViewerDialog = createCodeViewerDialog({
     dialogEl: document.getElementById('code-viewer-dialog'),
     onToast: (tone, msg) => showToast(tone, msg, 3000),
+    getQuizCatalog: () => state.quizCatalog,
   });
 
   fieldEditor = createFieldEditor(document.getElementById('simple-field-dialog'));

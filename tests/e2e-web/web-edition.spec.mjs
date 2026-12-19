@@ -647,3 +647,76 @@ test('v0.7.0 Web Edition — Onglet Applications, Quiz interactif et zéro appel
   expect(monitors.pageErrors).toEqual([]);
   expect(monitors.consoleErrors).toEqual([]);
 });
+
+test('WEB-V072 — Export des 5 projets PlatformIO (.zip) en Web Edition statique (CSP, zéro /api/*, zéro CDN)', async ({ page }) => {
+  const monitors = attachStrictMonitors(page);
+  const webZipsDir = path.resolve('test-results/v072-demo-zips/web');
+  fs.mkdirSync(webZipsDir, { recursive: true });
+
+  await page.addInitScript(createMockSerialInitScript(), {
+    authorizedDevices: [
+      makeConfiguredDevice('oscar', { ...OSCAR_CONFIG, voice: 'ballad', volume: 67 }, {
+        deviceInfo: {
+          firmware: 'VoiceKit-Studio',
+          version: '0.5.3',
+          voiceKitVersion: '0.6.7.2',
+          board: 'M5Stack-CoreS3',
+          deviceId: 'cores3-oscar-web-v072',
+          protocolVersion: 1,
+          applicationEngineVersion: 1,
+          activeAppId: 'personal-assistant',
+        },
+        capabilities: {
+          supportsProvisioning: true,
+          supportsDisplayLanguage: true,
+          supportsApplications: true,
+          supportsInteractiveExamples: true,
+          supportsSttDemo: true,
+          supportsVoiceCommandsDemo: true,
+          supportsCancelCapture: true,
+          applicationEngineVersion: 1,
+          maxApplicationBytes: 32768,
+          hardwareCapabilities: ['display', 'touch', 'microphone', 'speaker', 'storage'],
+          providers: ['gemini', 'openai'],
+          voices: {
+            gemini: ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'],
+            openai: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'],
+          },
+          apiKeys: { gemini: true, openai: true },
+        },
+      }),
+    ],
+  });
+
+  await page.goto(APP_URL, { waitUntil: 'networkidle' });
+  await page.click('#nav-applications');
+  await expect(page.locator('.vk-app-card')).toHaveCount(5);
+
+  const expected = [
+    { appId: 'tts-speak', archive: 'VoiceKit-TTS.zip' },
+    { appId: 'stt-transcribe', archive: 'VoiceKit-STT.zip' },
+    { appId: 'personal-assistant', archive: 'VoiceKit-Assistant-CoreS3.zip' },
+    { appId: 'voice-commands', archive: 'VoiceKit-Commandes.zip' },
+    { appId: 'interactive-quiz', archive: 'VoiceKit-Quiz.zip' },
+  ];
+
+  for (const item of expected) {
+    await page.click(`[data-app-action="code-${item.appId}"]`);
+    await expect(page.locator('#code-viewer-dialog')).toBeVisible();
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#btn-code-download'),
+    ]);
+    expect(dl.suggestedFilename()).toBe(item.archive);
+    const outPath = path.join(webZipsDir, item.archive);
+    await dl.saveAs(outPath);
+    expect(fs.statSync(outPath).size).toBeGreaterThan(2000);
+    await page.click('#btn-code-close');
+  }
+
+  expect(monitors.forbiddenApiCalls).toEqual([]);
+  expect(monitors.failed404).toEqual([]);
+  expect(monitors.externalRequests).toEqual([]);
+  expect(monitors.pageErrors).toEqual([]);
+  expect(monitors.consoleErrors).toEqual([]);
+});

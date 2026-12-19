@@ -48,15 +48,20 @@ test.describe('VoiceKit Studio v0.7.1 — Interactive Examples', () => {
     await expect(page.locator('#tts-demo-input')).toBeVisible();
     await page.fill('#tts-demo-input', 'Bonjour CoreS3 v0.7.1 !');
 
-    // 4. Ouvrir Voir le code et vérifier le reflet du texte saisi + absence de secret
+    // 4. Ouvrir Voir le code et vérifier le résumé + le code replié par défaut + reflet du texte
     await page.click('#btn-example-view-code');
     await expect(page.locator('#code-viewer-dialog')).toBeVisible();
-    const codeText = await page.locator('#vk-code-viewer-source').textContent();
-    expect(codeText).toContain('Bonjour CoreS3 v0.7.1 !');
-    expect(codeText).toContain('#include <VoiceKit.h>');
-    expect(codeText).toContain('secrets.example.h');
-    await expect(page.locator('#btn-code-copy')).toBeVisible();
+    await expect(page.locator('#code-viewer-dialog')).toContainText('Bonjour CoreS3 v0.7.1 !');
     await expect(page.locator('#btn-code-download')).toBeVisible();
+    await expect(page.locator('#vk-code-section-source')).not.toHaveAttribute('open', '');
+    await page.locator('#vk-code-section-source > summary').click();
+    await expect(page.locator('#btn-code-copy')).toBeVisible();
+    const mainCodeText = await page.locator('#vk-code-viewer-source').textContent();
+    expect(mainCodeText).toContain('#include <VoiceKit.h>');
+    expect(mainCodeText).toContain('secrets.example.h');
+    await page.selectOption('#vk-code-file-select', 'include/AppConfig.h');
+    const cfgCodeText = await page.locator('#vk-code-viewer-source').textContent();
+    expect(cfgCodeText).toContain('Bonjour CoreS3 v0.7.1 !');
     await page.click('#btn-code-close');
 
     // 5. Retour aux applications -> Ouvrir STT

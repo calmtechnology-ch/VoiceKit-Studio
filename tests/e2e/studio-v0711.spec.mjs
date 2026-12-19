@@ -83,7 +83,7 @@ test.describe('VoiceKit Studio v0.7.1.1 — Non-régression éditeurs Applicatio
 
     await page.goto('/');
     await expect(page.locator('#header-nav')).toBeVisible();
-    await expect(page.locator('#vk-footer-edition')).toContainText('v0.7.1.5');
+    await expect(page.locator('#vk-footer-edition')).toContainText('v0.7.2');
     await expect(page.locator('#studio-phrase')).toContainText('Oscar');
     await expect(page.locator('#studio-phrase')).toContainText('81 %');
 
@@ -202,6 +202,8 @@ test.describe('VoiceKit Studio v0.7.1.1 — Non-régression éditeurs Applicatio
     await expect(page.locator('#tts-demo-input')).toHaveValue(customTtsText);
     await page.click('#btn-example-view-code');
     await expect(page.locator('#code-viewer-dialog')).toBeVisible();
+    await page.locator('#vk-code-section-source > summary').click();
+    await page.selectOption('#vk-code-file-select', 'include/AppConfig.h');
     const codeText = await page.locator('#vk-code-viewer-source').textContent();
     expect(codeText).toContain(customTtsText);
     expect(codeText).toContain('67');
