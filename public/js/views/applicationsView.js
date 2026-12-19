@@ -332,7 +332,7 @@ export function createApplicationsView({
     root.appendChild(renderPedagogyHeader(app, isEnglish));
 
     const demo = state.ttsDemo;
-    const isPreparing = demo.phase === 'preparing';
+    const isPreparing = demo.phase === 'preparing' || demo.phase === 'reconnecting';
     const isWaiting = demo.phase === 'waiting';
     const isSpeaking = demo.phase === 'speaking';
     const isUncertain = demo.phase === 'uncertain';

@@ -607,6 +607,7 @@ const serial = createSerialClient({
           'Wi-Fi',
           wifiConnected ? `Wi-Fi connecté (${data.rssiDbm} dBm)` : 'Wi-Fi déconnecté'
         );
+        ttsDemoController.handleEvent('wifi_changed', data);
         renderAll();
         break;
       }
@@ -618,6 +619,7 @@ const serial = createSerialClient({
           model: data.model || state.deviceStatus?.model,
           sessionState: data.sessionState || state.deviceStatus?.sessionState,
         };
+        ttsDemoController.handleEvent('session_changed', data);
         renderAll();
         break;
       }
@@ -629,6 +631,7 @@ const serial = createSerialClient({
           if (data.language) state.appliedConfig.language = data.language;
         }
         state.syncUncertain = false;
+        ttsDemoController.handleEvent('config_applied', data);
         renderLiveOnly();
         break;
       }
@@ -1845,16 +1848,22 @@ async function leaveCurrentExample() {
     ) {
       const snap = state.demoSavedAssistantSnapshot;
       state.demoSavedAssistantSnapshot = null;
-      serial.applyConfig(snap).catch(() => {});
+      serial
+        .applyConfig(snap)
+        .then((resp) => {
+          if (resp?.ok && resp.data?.active) {
+            state.appliedConfig = cloneConfig(resp.data.active);
+          } else if (resp?.ok) {
+            state.appliedConfig = cloneConfig(snap);
+          }
+        })
+        .catch(() => {});
     }
   }
   renderAll();
 }
 
-async function applyTemporaryDemoVoiceConfig(
-  { provider, voice, language, volume },
-  { isCancelled = null, wait = null } = {}
-) {
+function buildTemporaryDemoConfigPayload({ provider, voice, language, volume }) {
   if (!state.demoSavedAssistantSnapshot && state.appliedConfig) {
     state.demoSavedAssistantSnapshot = cloneConfig(state.appliedConfig);
   }
@@ -1870,6 +1879,29 @@ async function applyTemporaryDemoVoiceConfig(
   if (!isVoiceCompatible(next.provider, next.voice, state.voiceCatalog)) {
     next.voice = getDefaultVoiceForProvider(next.provider);
   }
+  return next;
+}
+
+async function applyTemporaryTtsConfig(
+  { provider, voice, language, volume, expectsReconnect = false },
+  { isCancelled = null } = {}
+) {
+  const next = buildTemporaryDemoConfigPayload({ provider, voice, language, volume });
+  const resp = await serial.applyConfig(next, { expectsReconnect: Boolean(expectsReconnect) });
+  if (typeof isCancelled === 'function' && isCancelled()) {
+    return { ok: false, error: 'CANCELLED', message: '' };
+  }
+  if (resp?.ok && resp.data?.active) {
+    state.appliedConfig = cloneConfig(resp.data.active);
+  }
+  return resp;
+}
+
+async function applyTemporaryDemoVoiceConfig(
+  { provider, voice, language, volume },
+  { isCancelled = null, wait = null } = {}
+) {
+  const next = buildTemporaryDemoConfigPayload({ provider, voice, language, volume });
   const resp = await serial.applyConfig(next);
   if (typeof isCancelled === 'function' && isCancelled()) {
     return;
@@ -1877,8 +1909,11 @@ async function applyTemporaryDemoVoiceConfig(
   if (!resp?.ok) {
     throw new Error(resp?.message || 'Unable to apply temporary voice settings.');
   }
+  if (resp.data?.active) {
+    state.appliedConfig = cloneConfig(resp.data.active);
+  }
   if (resp.data?.async) {
-    // Brief wait for provider/voice session to settle before speaking or listening
+    // Brief wait for provider/voice session to settle before STT listening
     if (typeof wait === 'function') {
       await wait(1200);
     } else {
@@ -1893,7 +1928,7 @@ const ttsDemoController = createTtsDemoController({
   isOnTtsView: () =>
     state.configuringAppId === TTS_EXAMPLE_APP_ID &&
     resolveAppView(state).view === APP_VIEWS.APPLICATIONS,
-  applyTemporaryConfig: applyTemporaryDemoVoiceConfig,
+  applyTemporaryConfig: applyTemporaryTtsConfig,
   onRender: () => {
     if (resolveAppView(state).view === APP_VIEWS.APPLICATIONS && applicationsView) {
       applicationsView.render(state);
@@ -1921,6 +1956,9 @@ const ttsDemoController = createTtsDemoController({
 });
 
 function handleEditTtsField(item, anchor) {
+  if (ttsDemoController.hasActiveAttempt()) {
+    return;
+  }
   openApplicationFieldEditor(item, anchor, (nextVal) => {
     if (item.field === 'provider') {
       const prov = normalizeProvider(nextVal) || 'gemini';

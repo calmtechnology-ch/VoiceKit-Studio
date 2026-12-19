@@ -1,8 +1,8 @@
-# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.2
+# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.3
 
 > **Target Hardware:** M5Stack CoreS3 (USB-C data cable + 2.4 GHz Wi-Fi + valid Gemini or OpenAI API key)  
 > **Firmware Required:** Generic Firmware `v0.5.1` (`firmware-packages/generic/voicekit-studio-v0.5.1-generic`)  
-> **Studio Version:** `v0.7.1.2` (Local Edition or Web Edition — no reflash required)
+> **Studio Version:** `v0.7.1.3` (Local Edition or Web Edition — no reflash required)
 
 ---
 
@@ -12,7 +12,8 @@
 |---|---|---|
 | `QUICK-01` | Catalogue & Navigation | NON TESTÉ |
 | `QUICK-02` | Synthèse vocale (TTS) | NON TESTÉ |
-| `QUICK-02B` | Fin automatique TTS, STOP et reprise (v0.7.1.2) | NON TESTÉ |
+| `QUICK-02B` | Fin automatique TTS, STOP et reprise (v0.7.1.2) | PASS |
+| `QUICK-02C` | Changement de voix et écoute en un clic (v0.7.1.3) | NON TESTÉ |
 | `QUICK-03` | Reconnaissance vocale (STT) | NON TESTÉ |
 | `QUICK-04` | Commandes vocales | NON TESTÉ |
 | `QUICK-05` | Code source (Voir le code) | NON TESTÉ |
@@ -64,6 +65,22 @@
   - Après chacune des trois lectures, le bouton `Écouter` redevient actif automatiquement, `STOP` se désactive et le statut indique la fin de lecture sans redémarrage.
   - `STOP` interrompt la parole et libère l’interface ; la reprise suivante joue le son et débloque automatiquement `Écouter` à la fin.
   - Le profil permanent `Oscar` (`OpenAI`, `Echo`, `français (Suisse)`, `81 %`) est intégralement préservé.
+- **Status:** `PASS`
+
+---
+
+## QUICK-02C — Changement de voix et écoute en un clic (v0.7.1.3)
+
+- **Actions:**
+  1. Recharger avec `Ctrl+F5`, vérifier `v0.7.1.3` et ouvrir `Applications` → `Faire parler le CoreS3`. Aucun reflashage.
+  2. Garder `OpenAI`, `français (Suisse)` et `81 %`. Saisir « Bonjour Philippe, voici un essai après le changement de voix. ».
+  3. Passer de `Echo` à `Ballad`, puis à `Echo`, puis à `Ballad`. Après chaque changement, cliquer immédiatement une seule fois sur `Écouter`. Attendre la fin avant de changer à nouveau.
+  4. Si la préparation (« Préparation de la voix… ») est visible assez longtemps, tester `STOP` pendant celle-ci. Vérifier qu'aucune lecture différée ne démarre.
+  5. Revenir à `Mon assistant` et vérifier `Oscar`, `Echo`, `français (Suisse)`, `81 %`.
+- **Expected Result:**
+  - Pour chacune des trois lectures (`Ballad`, `Echo`, `Ballad`), la nouvelle voix est utilisée, exactement une phrase complète est prononcée, aucune alerte rouge de reconnexion n'apparaît et le bouton `Écouter` redevient actif automatiquement.
+  - `STOP` pendant la préparation empêche tout démarrage différé.
+  - Le profil permanent `Oscar` (`OpenAI`, `Echo`, `français (Suisse)`, `81 %`) est intégralement restauré.
 - **Status:** `NON TESTÉ`
 
 ---

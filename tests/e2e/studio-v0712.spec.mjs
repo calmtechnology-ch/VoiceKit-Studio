@@ -214,7 +214,9 @@ test.describe('VoiceKit Studio v0.7.1.2 — Fin de lecture TTS et récupération
     const stopBtn = page.locator('#btn-tts-stop');
     const statusBox = page.locator('#tts-demo-status');
 
-    // 1. STOP pendant la préparation (apply_config retardé)
+    // 1. STOP pendant la préparation (apply_config retardé après changement de voix)
+    await page.locator('.vk-example-sentence .vk-field[data-field="voice"]').click();
+    await page.locator('#simple-field-dialog .vk-dialog-option', { hasText: /ballad/i }).click();
     await listenBtn.click();
     await expect(statusBox).toContainText('Application des paramètres');
     await expect(stopBtn).toBeEnabled();

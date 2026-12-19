@@ -40,6 +40,7 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.action.reset': 'Réinitialiser',
     'tts.status.idle': 'Prêt à prononcer votre texte sur le haut-parleur du CoreS3.',
     'tts.status.preparing': 'Application des paramètres vocaux sur le CoreS3...',
+    'tts.status.reconnecting': 'Préparation de la voix…',
     'tts.status.waiting': 'Démarrage de la lecture vocale sur le CoreS3...',
     'tts.status.speaking': 'Lecture vocale en cours sur le haut-parleur du CoreS3...',
     'tts.status.done': 'Lecture terminée. Vous pouvez relancer immédiatement.',
@@ -49,6 +50,10 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.error.empty': 'Veuillez saisir un texte à faire prononcer.',
     'tts.error.disconnected': 'Connectez votre CoreS3 en USB pour écouter la synthèse vocale.',
     'tts.error.noKey': 'Aucune clé API n’est configurée sur le CoreS3 pour ce fournisseur.',
+    'tts.error.wifiDisconnected': 'Le CoreS3 n’est pas connecté au Wi-Fi. Vérifiez la connexion réseau avant d’écouter.',
+    'tts.error.invalidProvider': 'Le fournisseur vocal sélectionné est invalide.',
+    'tts.error.sessionNotReady':
+      'La session vocale n’est pas encore prête sur le CoreS3. Vous pouvez réessayer dans un instant.',
     'tts.error.failed': 'Impossible de lancer la synthèse vocale sur le CoreS3.',
     'tts.error.startUncertain':
       'Le démarrage vocal n’a pas été confirmé par le CoreS3. Vous pouvez cliquer sur STOP ou relancer Écouter.',
@@ -166,6 +171,7 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.action.reset': 'Reset',
     'tts.status.idle': 'Ready to speak your text on the CoreS3 speaker.',
     'tts.status.preparing': 'Applying voice settings on the CoreS3...',
+    'tts.status.reconnecting': 'Preparing voice…',
     'tts.status.waiting': 'Starting speech playback on the CoreS3...',
     'tts.status.speaking': 'Speaking on the CoreS3 speaker...',
     'tts.status.done': 'Playback finished. You can play again immediately.',
@@ -175,6 +181,10 @@ export const EXAMPLES_I18N = Object.freeze({
     'tts.error.empty': 'Please enter text for the CoreS3 to speak.',
     'tts.error.disconnected': 'Connect your CoreS3 over USB to test speech synthesis.',
     'tts.error.noKey': 'No API key is configured on the CoreS3 for this provider.',
+    'tts.error.wifiDisconnected': 'The CoreS3 is not connected to Wi-Fi. Check the network connection before listening.',
+    'tts.error.invalidProvider': 'The selected voice provider is invalid.',
+    'tts.error.sessionNotReady':
+      'The voice session is not ready on the CoreS3 yet. You can try again in a moment.',
     'tts.error.failed': 'Unable to start speech synthesis on the CoreS3.',
     'tts.error.startUncertain':
       'Speech start was not confirmed by the CoreS3. You can click STOP or try Listen again.',

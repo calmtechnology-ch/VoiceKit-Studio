@@ -49,6 +49,7 @@ export function createMockSerialInitScript() {
       openai: [
         { id: 'alloy', gender: 'neutral', description: 'Voix neutre polyvalente et équilibrée', provider: 'openai' },
         { id: 'ash', gender: 'masculine', description: 'Voix masculine chaleureuse et claire', provider: 'openai' },
+        { id: 'ballad', gender: 'neutral', description: 'Voix neutre mélodieuse et expressive', provider: 'openai' },
         { id: 'coral', gender: 'feminine', description: 'Voix féminine naturelle et engageante', provider: 'openai' },
         { id: 'echo', gender: 'masculine', description: 'Voix masculine douce et calme', provider: 'openai' },
         { id: 'sage', gender: 'feminine', description: 'Voix féminine posée et pédagogique', provider: 'openai' },
@@ -139,9 +140,16 @@ export function createMockSerialInitScript() {
         failCommands: Object.assign({}, spec.failCommands || {}),
         autoVoiceTransitions: spec.autoVoiceTransitions !== false,
         testVoiceBehavior: spec.testVoiceBehavior || 'normal',
+        profileReconnectDelayMs: Number(spec.profileReconnectDelayMs || 0),
+        profileReconnectNeverReady: Boolean(spec.profileReconnectNeverReady),
+        staleReadyBeforeConnectingMs: Number(spec.staleReadyBeforeConnectingMs || 0),
       };
 
       const commands = [];
+      const playedUtterances = [];
+      let reconnecting = false;
+      let reconnectTimer = null;
+      let staleReadyTimer = null;
       let streamController = null;
       let portOpen = false;
       let activeApp = {
@@ -191,7 +199,15 @@ export function createMockSerialInitScript() {
           if (!portOpen) return;
           const failSpec = cfg.failCommands[cmd];
           if (failSpec) {
-            if (failSpec.once) delete cfg.failCommands[cmd];
+            if (failSpec.once) {
+              delete cfg.failCommands[cmd];
+            } else if (typeof failSpec.remaining === 'number') {
+              failSpec.remaining -= 1;
+              if (failSpec.remaining <= 0) delete cfg.failCommands[cmd];
+            }
+            if (failSpec.dropResponse) {
+              return;
+            }
             sendError(id, cmd, failSpec.error || 'COMMAND_FAILED', failSpec.message || `Échec simulé de ${cmd}`);
             return;
           }
@@ -234,9 +250,85 @@ export function createMockSerialInitScript() {
               return;
             case 'apply_config': {
               const patch = data || {};
+              const prevProvider = cfg.active.provider;
+              const prevVoice = cfg.active.voice;
+              const prevLanguage = cfg.active.language;
               Object.assign(cfg.active, patch);
               if (patch.provider) cfg.deviceStatus.provider = patch.provider;
               if (patch.voice) cfg.deviceStatus.voice = patch.voice;
+              if (patch.language) cfg.deviceStatus.language = patch.language;
+              if (patch.volume !== undefined) cfg.deviceStatus.volume = patch.volume;
+              if (patch.muted !== undefined) cfg.deviceStatus.muted = patch.muted;
+
+              const profileChanged =
+                (patch.provider !== undefined && patch.provider !== prevProvider) ||
+                (patch.voice !== undefined && patch.voice !== prevVoice) ||
+                (patch.language !== undefined && patch.language !== prevLanguage);
+
+              if (profileChanged && (cfg.profileReconnectDelayMs > 0 || cfg.profileReconnectNeverReady)) {
+                if (reconnectTimer) clearTimeout(reconnectTimer);
+                if (staleReadyTimer) clearTimeout(staleReadyTimer);
+                reconnecting = true;
+
+                const enterConnecting = () => {
+                  if (!portOpen) return;
+                  cfg.deviceStatus.state = 'AI_CONNECTING';
+                  cfg.deviceStatus.sessionState = 'CONNEXION_SERVICE';
+                  emitEvent('session_changed', {
+                    provider: cfg.active.provider,
+                    model: cfg.deviceStatus.model,
+                    sessionState: 'CONNEXION_SERVICE',
+                    ready: false,
+                  });
+                  emitEvent('status_changed', { ...cfg.deviceStatus });
+                };
+
+                if (cfg.staleReadyBeforeConnectingMs > 0) {
+                  // Garde brièvement l'ancien état READY avant de basculer en AI_CONNECTING
+                  staleReadyTimer = setTimeout(enterConnecting, cfg.staleReadyBeforeConnectingMs);
+                } else {
+                  cfg.deviceStatus.state = 'AI_CONNECTING';
+                  cfg.deviceStatus.sessionState = 'CONNEXION_SERVICE';
+                }
+
+                sendOk(id, 'apply_config', {
+                  accepted: true,
+                  async: true,
+                  mode: 'ram',
+                  promptRequiresReboot: Boolean(patch.systemPrompt !== undefined),
+                  active: cfg.active,
+                });
+
+                if (cfg.staleReadyBeforeConnectingMs <= 0) {
+                  emitEvent('status_changed', { ...cfg.deviceStatus });
+                }
+
+                if (!cfg.profileReconnectNeverReady) {
+                  const totalDelay = cfg.profileReconnectDelayMs + Math.max(0, cfg.staleReadyBeforeConnectingMs);
+                  reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    if (!portOpen) return;
+                    reconnecting = false;
+                    cfg.deviceStatus.state = 'READY';
+                    cfg.deviceStatus.sessionState = 'PRET';
+                    emitEvent('config_applied', {
+                      provider: cfg.active.provider,
+                      voice: cfg.active.voice,
+                      language: cfg.active.language,
+                      confirmed: true,
+                    });
+                    emitEvent('session_changed', {
+                      provider: cfg.active.provider,
+                      model: cfg.deviceStatus.model,
+                      sessionState: 'PRET',
+                      ready: true,
+                    });
+                    emitEvent('status_changed', { ...cfg.deviceStatus });
+                  }, totalDelay);
+                }
+                return;
+              }
+
               sendOk(id, 'apply_config', {
                 accepted: true,
                 async: false,
@@ -297,6 +389,32 @@ export function createMockSerialInitScript() {
               return;
             }
             case 'test_voice': {
+              if (!cfg.deviceStatus.wifiConnected) {
+                sendError(id, 'test_voice', 'WIFI_DISCONNECTED', 'Wi-Fi non connecté : impossible de tester la voix.');
+                return;
+              }
+              if (reconnecting) {
+                sendError(id, 'test_voice', 'RECONNECTING', 'Reconnexion de la session IA en cours, veuillez patienter.');
+                return;
+              }
+              const prov = String(cfg.deviceStatus.provider || cfg.active.provider || '').toLowerCase();
+              if (
+                (prov === 'openai' && cfg.deviceStatus.openaiKeyAvailable === false) ||
+                (prov === 'gemini' && cfg.deviceStatus.geminiKeyAvailable === false)
+              ) {
+                sendError(id, 'test_voice', 'MISSING_API_KEY', `Clé API manquante pour le fournisseur actif (${prov}).`);
+                return;
+              }
+
+              playedUtterances.push({
+                text: data?.text || '',
+                provider: cfg.active.provider,
+                voice: cfg.active.voice,
+                language: cfg.active.language,
+                volume: cfg.active.volume,
+                ts: Date.now(),
+              });
+
               const mode = typeof cfg.testVoiceBehavior === 'string'
                 ? { type: cfg.testVoiceBehavior }
                 : (cfg.testVoiceBehavior || { type: 'normal' });
@@ -598,6 +716,7 @@ export function createMockSerialInitScript() {
         emitEvent,
         dropTransport,
         getCommands: () => commands.slice(),
+        getPlayedUtterances: () => playedUtterances.slice(),
         getStats: () => ({
           portOpen,
           openCount,
@@ -697,6 +816,17 @@ export function createMockSerialInitScript() {
       setTestVoiceBehavior(behavior, idx) {
         const dev = getTargetDevice(idx);
         if (dev) dev.cfg.testVoiceBehavior = behavior || 'normal';
+      },
+      setProfileReconnectConfig({ delayMs = 0, neverReady = false, staleReadyMs = 0 } = {}, idx) {
+        const dev = getTargetDevice(idx);
+        if (!dev) return;
+        dev.cfg.profileReconnectDelayMs = Number(delayMs || 0);
+        dev.cfg.profileReconnectNeverReady = Boolean(neverReady);
+        dev.cfg.staleReadyBeforeConnectingMs = Number(staleReadyMs || 0);
+      },
+      getPlayedUtterances(idx) {
+        const dev = getTargetDevice(idx);
+        return dev ? dev.getPlayedUtterances() : [];
       },
       setPortBusy(busy, idx) {
         const dev = getTargetDevice(idx);

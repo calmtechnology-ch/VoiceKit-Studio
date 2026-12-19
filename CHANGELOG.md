@@ -1,5 +1,21 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.1.3] - 2026-12-19
+
+### Corrigé (Changement de voix TTS et écoute en un seul clic — QUICK-02C)
+- **Préparation et comparaison fiable des paramètres temporaires (`public/js/apps/ttsDemoController.js`, `public/js/app.js`)** :
+  - Capture immuable au clic du texte et des paramètres (`provider`, `voice`, `language`, `volume`) et verrouillage de l'édition pendant un essai actif.
+  - Suivi par carte des derniers réglages actifs fiables distincts du profil permanent `Oscar` (`demoSavedAssistantSnapshot`), invalidé sur changement de carte, déconnexion, erreur, réinitialisation ou sortie ; évite toute reconfiguration inutile si la voix est inchangée tout en garantissant les retours `Echo → Ballad → Echo`.
+  - Isolation de `applyTemporaryTtsConfig` (sans attente fixe de `1 200 ms`) tout en préservant `applyTemporaryDemoVoiceConfig` pour la démo STT ; un changement de volume seul (`81 → 67 %`) reste rapide sans reconnexion forcée.
+- **Attente conditionnelle de disponibilité et relance bornée (`public/js/apps/ttsDemoController.js`, `public/js/views/applicationsView.js`, `public/js/apps/examplesI18n.js`)** :
+  - Remplacement de la pause fixe de `1 200 ms` par une attente conditionnelle, bornée (`readinessTimeoutMs = 15000`, `readinessPollIntervalMs = 400`) et annulable par `STOP`, exploitant les événements `session_changed`, `config_applied`, `status_changed` et `wifi_changed` ainsi que des appels `get_status` frais et non superposés (validation de `state`, `sessionState`, `interactionState`, `provider`, `voice`, `language`, `wifiConnected`, clé API, `!audioPlaying`, `!micActive`, sans se fier à un ancien `READY`).
+  - Phase dédiée `reconnecting` affichant « Préparation de la voix… » (`Preparing voice…` en EN) sans alerte rouge, avec `Écouter` désactivé et `STOP` utilisable.
+  - Gestion de la course transitoire : sur refus structuré `RECONNECTING`, ou `SESSION_NOT_READY` en contexte transitoire confirmé, jusqu'à `2` relances bornées (`retryDelayMs = 350`) dans le budget global de `15 s` sans réappliquer `apply_config` ni afficher de toast rouge intermédiaire.
+  - Interdiction absolue de réémission après acceptation, démarrage, fin ou timeout USB (`COMMAND_TIMEOUT`) pour éliminer tout risque de double lecture ; échec immédiat sur erreurs non transitoires (`MISSING_API_KEY`, `WIFI_DISCONNECTED`, `INVALID_PROVIDER`).
+- **Tests et versioning** :
+  - Ajout de `tests/v0713-tts-voice-switch.test.mjs` (11 tests unitaires avec horloge simulée) et `tests/e2e/studio-v0713.spec.mjs` (6 tests Playwright couvrant reconnexion 3 s, cycle `Echo → Ballad → Echo → Ballad`, refus transitoires `RECONNECTING`/`SESSION_NOT_READY`, `STOP`/sortie pendant attente, budget 15 s, clé absente/Wi-Fi coupé, volume seul et FR/EN).
+  - Version affichée `v0.7.1.3` dans les éditions locale et statique (`package.json` / `package-lock.json` en `0.7.1+3`). Firmware CoreS3 `v0.5.1` et `VoiceKit v0.6.7.2` inchangés : aucun reflashage requis.
+
 ## [0.7.1.2] - 2026-12-19
 
 ### Corrigé (Fin de lecture TTS « Faire parler le CoreS3 » — QUICK-02B)
