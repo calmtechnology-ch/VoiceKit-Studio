@@ -17,6 +17,7 @@ import {
   VOICEKIT_LIBRARY_VERSION,
   VOICE_COMMANDS_APP_ID,
 } from './applicationRegistry.js';
+import { POLITENESS_AFFIXES, VOICE_COMMAND_PHRASES } from './voiceCommandGrammar.js';
 
 export function escapeCppString(value) {
   return String(value ?? '')
@@ -322,13 +323,25 @@ function generateVoiceCommandsCpp(params = {}) {
   const providerEnum = resolveProviderEnum(params.provider);
   const apiKeyMacro = resolveApiKeyMacro(params.provider);
   const language = escapeCppString(params.language || 'fr-FR');
+  const initialVolume = clampVolume(params.volume ?? 65);
+
+  const phraseRows = VOICE_COMMAND_PHRASES.map(
+    (entry) =>
+      `  {"${escapeCppString(entry.phrase)}", "${escapeCppString(entry.command)}", "${escapeCppString(entry.param)}"},`
+  ).join('\n');
+
+  const politenessRows = POLITENESS_AFFIXES.map(
+    (affix) => `  "${escapeCppString(affix)}",`
+  ).join('\n');
 
   return `// VoiceKit v${VOICEKIT_LIBRARY_VERSION} — Commandes vocales locales securisees (ToolRegistry)
-// STT cloud (Gemini/OpenAI) + liste fermee d'actions locales sur M5Stack CoreS3
+// STT cloud (Gemini/OpenAI) + grammaire fermee de phrases completes sur M5Stack CoreS3
 #include <Arduino.h>
 #include <M5Unified.h>
 #include <ToolRegistry.h>
 #include <VoiceKit.h>
+#include <algorithm>
+#include <string>
 
 #if __has_include("secrets.h")
   #include "secrets.h"
@@ -338,6 +351,155 @@ function generateVoiceCommandsCpp(params = {}) {
 
 static VoiceKit voice;
 static ToolRegistry registry;
+static int s_volume = ${initialVolume};
+
+struct VoiceCommandPhrase {
+  const char* phrase;
+  const char* command;
+  const char* param;
+};
+
+struct VoiceCommandMatch {
+  bool recognized = false;
+  const char* command = "";
+  const char* param = "";
+};
+
+static constexpr VoiceCommandPhrase kAllowedPhrases[] = {
+${phraseRows}
+};
+
+static constexpr const char* kPolitenessAffixes[] = {
+${politenessRows}
+};
+
+static bool isAsciiSeparator(unsigned char c) {
+  switch (c) {
+    case ' ': case '\\t': case '\\r': case '\\n':
+    case '\\'': case '\`': case '"':
+    case '.': case ',': case '!': case '?': case ';': case ':':
+    case '(': case ')': case '[': case ']': case '-': case '/': case '_':
+      return true;
+    default:
+      return false;
+  }
+}
+
+static void appendSpace(std::string& out, bool& lastWasSpace) {
+  if (!lastWasSpace) {
+    out.push_back(' ');
+    lastWasSpace = true;
+  }
+}
+
+static std::string normalizeTranscriptForCommand(const std::string& input) {
+  std::string out;
+  out.reserve(input.size());
+  bool lastWasSpace = true;
+
+  const size_t n = input.size();
+  size_t i = 0;
+  while (i < n) {
+    const unsigned char b0 = static_cast<unsigned char>(input[i]);
+    if (b0 < 0x80) {
+      if (isAsciiSeparator(b0)) {
+        appendSpace(out, lastWasSpace);
+      } else if (b0 >= 'A' && b0 <= 'Z') {
+        out.push_back(static_cast<char>(b0 + ('a' - 'A')));
+        lastWasSpace = false;
+      } else {
+        out.push_back(static_cast<char>(b0));
+        lastWasSpace = false;
+      }
+      ++i;
+      continue;
+    }
+    if (i + 1 < n) {
+      const unsigned char b1 = static_cast<unsigned char>(input[i + 1]);
+      if (b0 == 0xC2 && (b1 == 0xA0 || b1 == 0xAB || b1 == 0xBB)) {
+        appendSpace(out, lastWasSpace);
+        i += 2;
+        continue;
+      }
+      if (b0 == 0xC3) {
+        char mapped = 0;
+        if ((b1 >= 0x80 && b1 <= 0x85) || (b1 >= 0xA0 && b1 <= 0xA5)) mapped = 'a';
+        else if (b1 == 0x87 || b1 == 0xA7) mapped = 'c';
+        else if ((b1 >= 0x88 && b1 <= 0x8B) || (b1 >= 0xA8 && b1 <= 0xAB)) mapped = 'e';
+        else if ((b1 >= 0x8C && b1 <= 0x8F) || (b1 >= 0xAC && b1 <= 0xAF)) mapped = 'i';
+        else if (b1 == 0x91 || b1 == 0xB1) mapped = 'n';
+        else if ((b1 >= 0x92 && b1 <= 0x96) || (b1 >= 0xB2 && b1 <= 0xB6)) mapped = 'o';
+        else if ((b1 >= 0x99 && b1 <= 0x9C) || (b1 >= 0xB9 && b1 <= 0xBC)) mapped = 'u';
+        else if (b1 == 0x9D || b1 == 0xBD || b1 == 0xBF) mapped = 'y';
+        if (mapped != 0) {
+          out.push_back(mapped);
+          lastWasSpace = false;
+          i += 2;
+          continue;
+        }
+      }
+      if (b0 == 0xC5 && (b1 == 0x92 || b1 == 0x93)) {
+        out.append("oe");
+        lastWasSpace = false;
+        i += 2;
+        continue;
+      }
+    }
+    if (i + 2 < n && b0 == 0xE2 && static_cast<unsigned char>(input[i + 1]) == 0x80) {
+      const unsigned char b2 = static_cast<unsigned char>(input[i + 2]);
+      const bool isTypoSep = (b2 >= 0x80 && b2 <= 0x8B) || (b2 >= 0x90 && b2 <= 0x95) ||
+                             (b2 >= 0x98 && b2 <= 0x9F) || (b2 == 0xA6) || (b2 == 0xAF);
+      if (isTypoSep) {
+        appendSpace(out, lastWasSpace);
+        i += 3;
+        continue;
+      }
+    }
+    out.push_back(static_cast<char>(b0));
+    lastWasSpace = false;
+    ++i;
+  }
+
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  return out;
+}
+
+static std::string stripPolitenessAffixes(const std::string& normalized) {
+  std::string s = normalized;
+  for (const char* affix : kPolitenessAffixes) {
+    const std::string prefix = std::string(affix) + " ";
+    if (s.size() > prefix.size() && s.compare(0, prefix.size(), prefix) == 0) {
+      s.erase(0, prefix.size());
+      break;
+    }
+  }
+  for (const char* affix : kPolitenessAffixes) {
+    const std::string suffix = std::string(" ") + affix;
+    if (s.size() > suffix.size() &&
+        s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      s.erase(s.size() - suffix.size());
+      break;
+    }
+  }
+  return s;
+}
+
+static VoiceCommandMatch matchVoiceCommand(const String& raw) {
+  VoiceCommandMatch out;
+  const std::string normalized = normalizeTranscriptForCommand(std::string(raw.c_str()));
+  if (normalized.empty()) return out;
+
+  const std::string candidate = stripPolitenessAffixes(normalized);
+  for (const auto& entry : kAllowedPhrases) {
+    if (candidate == entry.phrase) {
+      out.recognized = true;
+      out.command = entry.command;
+      out.param = entry.param;
+      return out;
+    }
+  }
+  return out;
+}
 
 static ToolResult handleScreenColor(const ToolArgs& args) {
   String color = args.getString("color");
@@ -362,30 +524,39 @@ static ToolResult handleClearScreen(const ToolArgs&) {
   return ToolResult::success("Ecran efface.");
 }
 
-static void dispatchCommand(const String& raw) {
-  String s = raw;
-  s.toLowerCase();
-  ToolArgs args;
-  if (s.indexOf("rouge") >= 0 || s.indexOf("red") >= 0) {
-    args.set("color", String("red"));
-    registry.execute("set_screen_color", args);
-  } else if (s.indexOf("bleu") >= 0 || s.indexOf("blue") >= 0) {
-    args.set("color", String("blue"));
-    registry.execute("set_screen_color", args);
-  } else if (s.indexOf("vert") >= 0 || s.indexOf("green") >= 0) {
-    args.set("color", String("green"));
-    registry.execute("set_screen_color", args);
-  } else if (s.indexOf("cercle") >= 0 || s.indexOf("circle") >= 0) {
-    args.set("shape", String("circle"));
-    registry.execute("draw_shape", args);
-  } else if (s.indexOf("carre") >= 0 || s.indexOf("square") >= 0) {
-    args.set("shape", String("square"));
-    registry.execute("draw_shape", args);
-  } else if (s.indexOf("efface") >= 0 || s.indexOf("clear") >= 0) {
-    registry.execute("clear_screen");
-  } else {
-    Serial.printf("[CMD] Commande inconnue : %s\\n", raw.c_str());
+static ToolResult handleAdjustVolume(const ToolArgs& args) {
+  String direction = args.getString("direction");
+  if (direction == "up")        s_volume = std::min(100, s_volume + 15);
+  else if (direction == "down") s_volume = std::max(0, s_volume - 15);
+  else return ToolResult::invalidArgument("Direction de volume non autorisee");
+  voice.setVolume(static_cast<uint8_t>(s_volume));
+  return ToolResult::success("Volume regle a " + String(s_volume) + " %.");
+}
+
+static bool dispatchCommand(const String& raw) {
+  const VoiceCommandMatch match = matchVoiceCommand(raw);
+  if (!match.recognized) {
+    Serial.printf("[CMD] Commande rejetee (aucune action) : %s\\n", raw.c_str());
+    return false;
   }
+
+  ToolArgs args;
+  const String cmd(match.command);
+  if (cmd == "set_screen_color") {
+    args.set("color", String(match.param));
+    registry.execute("set_screen_color", args);
+  } else if (cmd == "draw_shape") {
+    args.set("shape", String(match.param));
+    registry.execute("draw_shape", args);
+  } else if (cmd == "clear_screen") {
+    registry.execute("clear_screen");
+  } else if (cmd == "adjust_volume") {
+    args.set("direction", String(match.param));
+    registry.execute("adjust_volume", args);
+  } else {
+    return false;
+  }
+  return true;
 }
 
 void setup() {
@@ -403,11 +574,15 @@ void setup() {
                         ToolSecurityPolicy::WRITE);
   registry.registerTool("clear_screen", "Efface l'ecran", handleClearScreen,
                         {}, ToolSecurityPolicy::WRITE);
+  registry.registerTool("adjust_volume", "Ajuste le volume local", handleAdjustVolume,
+                        {ToolParam("direction", ToolParamType::STRING, true, "up, down")},
+                        ToolSecurityPolicy::WRITE);
 
   VoiceKitConfig vcfg;
   vcfg.provider = ${providerEnum};
   vcfg.apiKey = ${apiKeyMacro};
   vcfg.language = "${language}";
+  vcfg.volume = static_cast<uint8_t>(s_volume);
   vcfg.wifiMode = WiFiMode::MANAGED_WIFI;
   vcfg.wifiSSID = WIFI_SSID;
   vcfg.wifiPassword = WIFI_PASSWORD;

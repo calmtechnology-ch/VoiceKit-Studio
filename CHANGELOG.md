@@ -1,5 +1,21 @@
 # Changelog — VoiceKit-Studio
 
+## [0.7.1.5] - 2026-12-19
+
+### Corrigé (Reconnaissance stricte des commandes vocales locales sur M5Stack CoreS3 — QUICK-04C / QUICK-04D)
+- **Grammaire fermée de phrases complètes (`firmware/include/VoiceCommandMatcher.h`, `firmware/src/InteractiveDemoController.cpp`, `firmware/include/InteractiveDemoController.h`)** :
+  - Remplacement de la recherche permissive par sous-chaînes (`indexOf`) et premier mot-clé gagnant par une correspondance exacte sur une table fermée de formulations complètes FR/EN pour les 8 actions autorisées (`set_screen_color`, `draw_shape`, `clear_screen`, `adjust_volume`).
+  - Normalisation UTF-8 prudente sur une copie (majuscules accentuées, accents français, ligatures `Œ/œ`, espaces multiples, apostrophes droites et typographiques, ponctuation de fin, préfixes/suffixes de politesse explicites) sans fusionner de mots distincts ni altérer la transcription originale transmise à l'écran et à Studio.
+  - Rejet strict, avant tout appel à `executeLocalCommand`, des faux positifs par sous-chaîne (« Il est ouvert. »), négations (« Ne mets pas de rouge. », « N’affiche pas un cercle », « Don't show a red screen »), énoncés descriptifs (« Le ballon est rond. », « Le ciel est bleu »), citations rapportées, mots-clés isolés et demandes composées (« Affiche un cercle bleu. », « Show a blue circle »).
+  - Message de rejet explicite FR/EN dans `voice_command_result` (« Une seule commande à la fois. » / « One command at a time. » sur demande composée, sinon « Commande vocale non reconnue. » / « Unknown voice command. »), sans modifier couleur, forme ni volume.
+- **Alignement du moteur JS et de l'exemple C++ « Voir le code » (`public/js/apps/voiceCommandGrammar.js`, `public/js/apps/voiceCommandsEngine.js`, `public/js/apps/exampleCodeGenerator.js`)** :
+  - Source commune de la grammaire fermée partagée entre `voiceCommandsEngine.js` et `exampleCodeGenerator.js`, vérifiée en parité stricte avec `firmware/include/VoiceCommandMatcher.h`.
+  - Suppression des `indexOf` permissifs dans l'exemple C++ autonome téléchargeable (`voicekit_commands_example.cpp`), ajout de `adjust_volume` dans `ToolRegistry`, maintien de la compilation autonome sans dépendance privée et séparation de `secrets.example.h`.
+- **Preuves automatisées, firmware générique et versioning** :
+  - Ajout du corpus commun FR/EN `tests/fixtures/voice-command-corpus.json` (59 cas), des tests C++ hôte `tests/cpp/test_voice_commands.cpp`, de `tests/v0715-voice-commands.test.mjs` (moteur JS, analyseur C++ de production, parité de grammaire et exécution/compilation de l'exemple C++ réellement généré) et du parcours Playwright `tests/e2e/studio-v0715.spec.mjs` (succès → rejets → succès, zéro `exec_local_command` navigateur, non-filtrage de la dictée libre).
+  - Passage du firmware générique de `v0.5.2` à `v0.5.3` (`firmware-packages/generic/voicekit-studio-v0.5.3-generic`, sans secrets, partitionnement et NVS préservés, `VoiceKit v0.6.7.2` inchangé).
+  - Version affichée `v0.7.1.5` dans les éditions locale et statique (`package.json` / `package-lock.json` en `0.7.1+5`).
+
 ## [0.7.1.4] - 2026-12-19
 
 ### Corrigé (Rendu embarqué STT sur M5Stack CoreS3 — QUICK-03A)

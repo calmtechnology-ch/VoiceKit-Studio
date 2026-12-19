@@ -247,7 +247,7 @@ test('v0.4.1 — Environnement générique PlatformIO et paquet générique sans
   const manifestPath = path.resolve('firmware-packages/generic', latest.packageDir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-  assert.equal(latest.firmwareVersion, '0.5.2');
+  assert.equal(latest.firmwareVersion, '0.5.3');
   assert.equal(manifest.firmwareVersion, latest.firmwareVersion);
   assert.equal(manifest.category, 'generic');
   assert.equal(manifest.containsSecrets, false);

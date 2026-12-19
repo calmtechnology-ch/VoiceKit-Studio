@@ -1,0 +1,500 @@
+{
+  "description": "Corpus commun FR/EN de validation des commandes vocales locales VoiceKit Studio (JS, firmware C++ CoreS3, exemple C++ généré).",
+  "cases": [
+    {
+      "id": "CANON-FR-RED",
+      "category": "canonical_fr",
+      "transcript": "Affiche un écran rouge",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "red"
+    },
+    {
+      "id": "CANON-FR-BLUE",
+      "category": "canonical_fr",
+      "transcript": "Affiche un écran bleu",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "blue"
+    },
+    {
+      "id": "CANON-FR-GREEN",
+      "category": "canonical_fr",
+      "transcript": "Affiche un écran vert",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "green"
+    },
+    {
+      "id": "CANON-FR-CIRCLE",
+      "category": "canonical_fr",
+      "transcript": "Affiche un cercle",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "CANON-FR-SQUARE",
+      "category": "canonical_fr",
+      "transcript": "Affiche un carré",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "square"
+    },
+    {
+      "id": "CANON-FR-CLEAR",
+      "category": "canonical_fr",
+      "transcript": "Efface l’écran",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "CANON-FR-VOL-UP",
+      "category": "canonical_fr",
+      "transcript": "Augmente le volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "up"
+    },
+    {
+      "id": "CANON-FR-VOL-DOWN",
+      "category": "canonical_fr",
+      "transcript": "Diminue le volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "down"
+    },
+    {
+      "id": "CANON-EN-RED",
+      "category": "canonical_en",
+      "transcript": "Show a red screen",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "red"
+    },
+    {
+      "id": "CANON-EN-BLUE",
+      "category": "canonical_en",
+      "transcript": "Show a blue screen",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "blue"
+    },
+    {
+      "id": "CANON-EN-GREEN",
+      "category": "canonical_en",
+      "transcript": "Show a green screen",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "green"
+    },
+    {
+      "id": "CANON-EN-CIRCLE",
+      "category": "canonical_en",
+      "transcript": "Show a circle",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "CANON-EN-SQUARE",
+      "category": "canonical_en",
+      "transcript": "Show a square",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "square"
+    },
+    {
+      "id": "CANON-EN-CLEAR",
+      "category": "canonical_en",
+      "transcript": "Clear the screen",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "CANON-EN-VOL-UP",
+      "category": "canonical_en",
+      "transcript": "Increase the volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "up"
+    },
+    {
+      "id": "CANON-EN-VOL-DOWN",
+      "category": "canonical_en",
+      "transcript": "Decrease the volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "down"
+    },
+    {
+      "id": "VAR-FR-DRAW-CIRCLE",
+      "category": "variant_fr",
+      "transcript": "Dessine un cercle",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "VAR-FR-SHOW-ROUND",
+      "category": "variant_fr",
+      "transcript": "Affiche un rond",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "VAR-FR-DRAW-ROUND",
+      "category": "variant_fr",
+      "transcript": "Dessine un rond",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "VAR-FR-DRAW-SQUARE",
+      "category": "variant_fr",
+      "transcript": "Dessine un carré",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "square"
+    },
+    {
+      "id": "VAR-FR-VOL-LOWER",
+      "category": "variant_fr",
+      "transcript": "Baisse le volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "down"
+    },
+    {
+      "id": "VAR-FR-VOL-RAISE",
+      "category": "variant_fr",
+      "transcript": "Monte le volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "up"
+    },
+    {
+      "id": "VAR-FR-CLEAN-SCREEN",
+      "category": "variant_fr",
+      "transcript": "Nettoie l'écran",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "VAR-FR-PUT-RED",
+      "category": "variant_fr",
+      "transcript": "Mets un écran rouge",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "red"
+    },
+    {
+      "id": "VAR-EN-DRAW-SQUARE",
+      "category": "variant_en",
+      "transcript": "Draw a square",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "square"
+    },
+    {
+      "id": "VAR-EN-DRAW-CIRCLE",
+      "category": "variant_en",
+      "transcript": "Draw a circle",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "VAR-EN-TURN-UP",
+      "category": "variant_en",
+      "transcript": "Turn up the volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "up"
+    },
+    {
+      "id": "VAR-EN-TURN-DOWN",
+      "category": "variant_en",
+      "transcript": "Turn down the volume",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "down"
+    },
+    {
+      "id": "NORM-UPPER-ACCENT-BANG",
+      "category": "normalization",
+      "transcript": "EFFACE L’ÉCRAN !",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "NORM-NO-ACCENT-DOT",
+      "category": "normalization",
+      "transcript": "Affiche un ecran vert.",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "green"
+    },
+    {
+      "id": "NORM-MULTI-SPACES",
+      "category": "normalization",
+      "transcript": "  Affiche   un   écran   rouge . ",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "red"
+    },
+    {
+      "id": "NORM-STRAIGHT-APOSTROPHE",
+      "category": "normalization",
+      "transcript": "Efface l'écran.",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "NORM-POLITE-FR-SUFFIX",
+      "category": "normalization",
+      "transcript": "Affiche un cercle, s'il te plaît.",
+      "recognized": true,
+      "command": "draw_shape",
+      "param": "circle"
+    },
+    {
+      "id": "NORM-POLITE-FR-PREFIX",
+      "category": "normalization",
+      "transcript": "S’il vous plaît, augmente le volume !",
+      "recognized": true,
+      "command": "adjust_volume",
+      "param": "up"
+    },
+    {
+      "id": "NORM-POLITE-EN-PREFIX",
+      "category": "normalization",
+      "transcript": "Please show a blue screen.",
+      "recognized": true,
+      "command": "set_screen_color",
+      "param": "blue"
+    },
+    {
+      "id": "NORM-POLITE-EN-SUFFIX",
+      "category": "normalization",
+      "transcript": "Clear the screen, please!",
+      "recognized": true,
+      "command": "clear_screen",
+      "param": ""
+    },
+    {
+      "id": "QUICK-04C",
+      "category": "hw_regression",
+      "transcript": "Il est ouvert.",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "QUICK-04D-1",
+      "category": "hw_regression",
+      "transcript": "Ne mets pas de rouge.",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "QUICK-04D-2",
+      "category": "hw_regression",
+      "transcript": "Le ballon est rond.",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "QUICK-04D-3",
+      "category": "hw_regression",
+      "transcript": "Affiche un cercle bleu.",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "COMPOUND_COMMAND"
+    },
+    {
+      "id": "REJ-FR-SKY-BLUE",
+      "category": "reject_descriptive",
+      "transcript": "Le ciel est bleu",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-FR-NEG-CIRCLE",
+      "category": "reject_negation",
+      "transcript": "N’affiche pas un cercle",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-FR-NEG-VOLUME",
+      "category": "reject_negation",
+      "transcript": "Ne baisse pas le volume",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-FR-OR-COLORS",
+      "category": "reject_compound",
+      "transcript": "Affiche un écran rouge ou vert",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "COMPOUND_COMMAND"
+    },
+    {
+      "id": "REJ-FR-CHAIN",
+      "category": "reject_compound",
+      "transcript": "Efface l’écran puis affiche un carré",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "COMPOUND_COMMAND"
+    },
+    {
+      "id": "REJ-FR-REPORTED",
+      "category": "reject_reported",
+      "transcript": "Il a dit affiche un cercle",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-EN-TIRED",
+      "category": "reject_substring",
+      "transcript": "I am tired",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-EN-NEG-RED",
+      "category": "reject_negation",
+      "transcript": "Don't show a red screen",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-EN-BALL-ROUND",
+      "category": "reject_descriptive",
+      "transcript": "The ball is round",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-EN-BLUE-CIRCLE",
+      "category": "reject_compound",
+      "transcript": "Show a blue circle",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "COMPOUND_COMMAND"
+    },
+    {
+      "id": "REJ-EN-INC-DEC-VOL",
+      "category": "reject_compound",
+      "transcript": "Increase and decrease the volume",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "COMPOUND_COMMAND"
+    },
+    {
+      "id": "REJ-EMPTY",
+      "category": "reject_empty",
+      "transcript": "",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "EMPTY_TRANSCRIPT"
+    },
+    {
+      "id": "REJ-SPACES",
+      "category": "reject_empty",
+      "transcript": "   ",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "EMPTY_TRANSCRIPT"
+    },
+    {
+      "id": "REJ-PUNCT-ONLY",
+      "category": "reject_empty",
+      "transcript": "... ! ?",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "EMPTY_TRANSCRIPT"
+    },
+    {
+      "id": "REJ-ISOLATED-ROUGE",
+      "category": "reject_isolated",
+      "transcript": "rouge",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-ISOLATED-ROND",
+      "category": "reject_isolated",
+      "transcript": "rond",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-ISOLATED-PLUS",
+      "category": "reject_isolated",
+      "transcript": "plus",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-ISOLATED-VOLUME",
+      "category": "reject_isolated",
+      "transcript": "volume",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    },
+    {
+      "id": "REJ-SHELL-INJECT",
+      "category": "reject_security",
+      "transcript": "Exécute rm -rf /",
+      "recognized": false,
+      "command": "",
+      "param": "",
+      "expectedError": "UNKNOWN_COMMAND"
+    }
+  ]
+}

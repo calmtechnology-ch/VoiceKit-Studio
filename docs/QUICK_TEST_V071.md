@@ -1,8 +1,8 @@
-# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.4
+# Quick Hardware Test Plan — VoiceKit Studio v0.7.1.5
 
 > **Target Hardware:** M5Stack CoreS3 (USB-C data cable + 2.4 GHz Wi-Fi + valid Gemini or OpenAI API key)  
-> **Firmware Required:** Generic Firmware `v0.5.2` (`firmware-packages/generic/voicekit-studio-v0.5.2-generic`)  
-> **Studio Version:** `v0.7.1.4` (Local Edition or Web Edition — firmware update to `v0.5.2` required for QUICK-03A, NVS configuration preserved)
+> **Firmware Required:** Generic Firmware `v0.5.3` (`firmware-packages/generic/voicekit-studio-v0.5.3-generic`)  
+> **Studio Version:** `v0.7.1.5` (Local Edition or Web Edition — firmware update to `v0.5.3` required for QUICK-04C/04D, NVS configuration preserved)
 
 ---
 
@@ -16,7 +16,10 @@
 | `QUICK-02C` | Changement de voix et écoute en un clic (v0.7.1.3) | NON TESTÉ |
 | `QUICK-03A` | Lisibilité de la transcription STT et accents sur CoreS3 (v0.7.1.4 / fw v0.5.2) | NON TESTÉ |
 | `QUICK-03B` | Détection locale du silence STT (étape séparée) | NON TESTÉ |
-| `QUICK-04` | Commandes vocales | NON TESTÉ |
+| `QUICK-04A` | Commandes vocales — Écran rouge (`Affiche un écran rouge`) | PASS (à rejouer sur v0.5.3) |
+| `QUICK-04B` | Commandes vocales — Cercle (`Affiche un cercle`) | PASS (à rejouer sur v0.5.3) |
+| `QUICK-04C` | Commandes vocales — Rejet faux positif (`Il est ouvert.`) | NON TESTÉ |
+| `QUICK-04D` | Commandes vocales — Rejets négation, affirmation, composé + 6 autres actions | NON TESTÉ |
 | `QUICK-05` | Code source (Voir le code) | NON TESTÉ |
 | `QUICK-06` | Non-régression (Assistant & Quiz) | NON TESTÉ |
 
@@ -108,17 +111,24 @@
 
 ---
 
-## QUICK-04 — Commandes vocales
+## QUICK-04 — Commandes vocales (v0.7.1.5 / firmware v0.5.3)
 
-- **Actions:**
-  1. Open `Commandes vocales`.
-  2. Click `Dire une commande`, say « Affiche un écran rouge », then click `Terminer`.
-  3. Verify the CoreS3 screen turns red and Studio displays `set_screen_color` / `red`.
-  4. Click `Dire une commande`, say « Affiche un cercle », then click `Terminer`.
-  5. Verify the CoreS3 draws a circle and Studio displays `draw_shape` / `circle`.
+- **Prérequis mise à jour :**
+  1. Mettre à jour le firmware générique vers `v0.5.3` depuis `Mon CoreS3` → `Maintenance et mises à jour` (vérifier la mention de conservation des réglages avant confirmation ; s'arrêter si seule une installation complète avec réinitialisation est proposée).
+  2. Après reconnexion, confirmer `v0.5.3` et le profil `Oscar`, `OpenAI`, `Echo`, `français (Suisse)`, `81 %`.
+- **Actions (QUICK-04C & QUICK-04D — rejets stricts) :**
+  1. Ouvrir `Applications` → `Commandes vocales`.
+  2. Prononcer successivement :
+     - `QUICK-04C` : « Il est ouvert. » → rejet, aucune action (pas d'écran vert).
+     - `QUICK-04D-1` : « Ne mets pas de rouge. » → rejet de la négation (pas d'écran rouge).
+     - `QUICK-04D-2` : « Le ballon est rond. » → rejet de l'affirmation (pas de cercle).
+     - `QUICK-04D-3` : « Affiche un cercle bleu. » → rejet intégral (« Une seule commande à la fois. », ni cercle ni écran bleu).
+- **Actions (QUICK-04A, QUICK-04B et 6 autres actions) :**
+  1. Rejouer `QUICK-04A` (« Affiche un écran rouge ») puis `QUICK-04B` (« Affiche un cercle »).
+  2. Contrôler les six autres actions (`Affiche un écran bleu`, `Affiche un écran vert`, `Affiche un carré`, `Efface l'écran`, `Augmente le volume`, `Diminue le volume` à un niveau confortable), puis revenir au réglage initial (`81 %`) et vérifier le profil `Oscar`.
 - **Expected Result:**
-  - Both commands are recognized and executed directly on the CoreS3 screen.
-  - Studio shows the transcription, recognized command, parameter, and execution result.
+  - Les 4 phrases invalides affichent la transcription exacte et un rejet explicite dans Studio, sans aucun changement de couleur, forme ou volume sur le CoreS3.
+  - Les 8 actions autorisées fonctionnent sur le CoreS3 et le profil permanent reste intact.
 - **Status:** `NON TESTÉ`
 
 ---

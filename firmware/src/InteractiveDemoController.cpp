@@ -296,16 +296,19 @@ void InteractiveDemoController::finalizeSttSuccess(const String& transcript) {
   if (mode == DemoCaptureMode::VOICE_COMMAND) {
     LocalCommandMatch match = matchVoiceCommand(transcript);
     if (!match.recognized) {
-      statusMessage_ = isEnglish() ? "Unknown command" : "Commande non reconnue";
+      const bool en = isEnglish();
+      const String rejectMsg = voice_cmd::rejectionMessage(match.rejectionReason, en);
+      statusMessage_ = rejectMsg;
       renderSttScreen();
-      emitEvent("voice_command_result", [transcript, this](JsonObject d) {
+      renderCommandBanner(rejectMsg, kColorHeader, kColorError);
+      emitEvent("voice_command_result", [transcript, rejectMsg](JsonObject d) {
         d["transcript"] = transcript;
         d["recognized"] = false;
         d["command"] = "";
         d["param"] = "";
         d["executed"] = false;
         d["result"] = "";
-        d["error"] = isEnglish() ? "Unknown voice command." : "Commande vocale non reconnue.";
+        d["error"] = rejectMsg;
       });
     } else {
       LocalCommandExecResult execRes = executeLocalCommand(match.command, match.param, isEnglish());
@@ -551,91 +554,17 @@ void InteractiveDemoController::renderCommandBanner(const String& text, uint16_t
 }
 
 String InteractiveDemoController::normalizeForMatching(const String& input) {
-  String s = input;
-  s.toLowerCase();
-  // Normalize common French accented UTF-8 sequences to ASCII for robust matching
-  s.replace("\xC3\xA9", "e");  // é
-  s.replace("\xC3\xA8", "e");  // è
-  s.replace("\xC3\xAA", "e");  // ê
-  s.replace("\xC3\xAB", "e");  // ë
-  s.replace("\xC3\xA0", "a");  // à
-  s.replace("\xC3\xA2", "a");  // â
-  s.replace("\xC3\xA7", "c");  // ç
-  s.replace("\xC3\xAE", "i");  // î
-  s.replace("\xC3\xAF", "i");  // ï
-  s.replace("\xC3\xB4", "o");  // ô
-  s.replace("\xC3\xB9", "u");  // ù
-  s.replace("\xC3\xBB", "u");  // û
-  s.trim();
-  return s;
+  const std::string normalized = voice_cmd::normalizeTranscriptForCommand(std::string(input.c_str()));
+  return String(normalized.c_str());
 }
 
 LocalCommandMatch InteractiveDemoController::matchVoiceCommand(const String& transcript) {
   LocalCommandMatch out;
-  String s = normalizeForMatching(transcript);
-  if (s.isEmpty()) return out;
-
-  // 1. Screen colors (closed allow-list: red, blue, green)
-  if (s.indexOf("rouge") >= 0 || s.indexOf("red") >= 0) {
-    out.recognized = true;
-    out.command = "set_screen_color";
-    out.param = "red";
-    return out;
-  }
-  if (s.indexOf("bleu") >= 0 || s.indexOf("blue") >= 0) {
-    out.recognized = true;
-    out.command = "set_screen_color";
-    out.param = "blue";
-    return out;
-  }
-  if (s.indexOf("vert") >= 0 || s.indexOf("green") >= 0) {
-    out.recognized = true;
-    out.command = "set_screen_color";
-    out.param = "green";
-    return out;
-  }
-
-  // 2. Shapes (closed allow-list: circle, square)
-  if (s.indexOf("cercle") >= 0 || s.indexOf("rond") >= 0 || s.indexOf("circle") >= 0) {
-    out.recognized = true;
-    out.command = "draw_shape";
-    out.param = "circle";
-    return out;
-  }
-  if (s.indexOf("carre") >= 0 || s.indexOf("square") >= 0) {
-    out.recognized = true;
-    out.command = "draw_shape";
-    out.param = "square";
-    return out;
-  }
-
-  // 3. Clear screen
-  if (s.indexOf("efface") >= 0 || s.indexOf("clear") >= 0 || s.indexOf("nettoie") >= 0) {
-    out.recognized = true;
-    out.command = "clear_screen";
-    out.param = "";
-    return out;
-  }
-
-  // 4. Volume up / down
-  if (s.indexOf("volume") >= 0 || s.indexOf("son") >= 0 || s.indexOf("sound") >= 0) {
-    if (s.indexOf("augmente") >= 0 || s.indexOf("monte") >= 0 || s.indexOf("plus") >= 0 ||
-        s.indexOf("increase") >= 0 || s.indexOf("up") >= 0 || s.indexOf("louder") >= 0) {
-      out.recognized = true;
-      out.command = "adjust_volume";
-      out.param = "up";
-      return out;
-    }
-    if (s.indexOf("diminue") >= 0 || s.indexOf("baisse") >= 0 || s.indexOf("moins") >= 0 ||
-        s.indexOf("decrease") >= 0 || s.indexOf("down") >= 0 || s.indexOf("lower") >= 0 ||
-        s.indexOf("quieter") >= 0) {
-      out.recognized = true;
-      out.command = "adjust_volume";
-      out.param = "down";
-      return out;
-    }
-  }
-
+  const voice_cmd::MatchResult res = voice_cmd::matchVoiceCommand(std::string(transcript.c_str()));
+  out.recognized = res.recognized;
+  out.command = String(res.command.c_str());
+  out.param = String(res.param.c_str());
+  out.rejectionReason = res.rejectionReason;
   return out;
 }
 

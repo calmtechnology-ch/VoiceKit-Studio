@@ -5,6 +5,7 @@
 #include <functional>
 #include <stdint.h>
 #include "DisplayUI.h"
+#include "VoiceCommandMatcher.h"
 #include "VoiceController.h"
 
 namespace vkstudio {
@@ -29,6 +30,7 @@ struct LocalCommandMatch {
   bool recognized = false;
   String command;
   String param;
+  voice_cmd::RejectionReason rejectionReason = voice_cmd::RejectionReason::NONE;
 };
 
 struct LocalCommandExecResult {
